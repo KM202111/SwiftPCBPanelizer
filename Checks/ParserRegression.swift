@@ -69,7 +69,8 @@ struct ParserRegression {
               <signals><signal name="GND"><contactref element="U1" pad="1"/></signal></signals>
               </board></drawing></eagle>
             """
-        let (eagleOutput, eagleSummary) = try EaglePanelEngine.panelize(data: Data(eagle.utf8), options: PanelOptions())
+        let (eagleOutput, eagleSummary) = try EaglePanelEngine.panelize(
+            data: Data(eagle.utf8), options: legacyLayoutOptions())
         precondition(eagleSummary.boardWidthMM == 20 && eagleSummary.boardHeightMM == 30)
         let document = try XMLDocument(data: eagleOutput)
         let boards = try document.nodes(forXPath: "/eagle/drawing/board")
@@ -92,7 +93,8 @@ struct ParserRegression {
               (gr_rect (start 10 20) (end 30 50) (layer "Edge.Cuts")
                 (uuid "22222222-2222-4222-8222-222222222222")))
             """
-        let (kiCadOutput, kiCadSummary) = try KiCadPanelEngine.panelize(data: Data(kicad.utf8), options: PanelOptions())
+        let (kiCadOutput, kiCadSummary) = try KiCadPanelEngine.panelize(
+            data: Data(kicad.utf8), options: legacyLayoutOptions())
         precondition(kiCadSummary.boardWidthMM == 20 && kiCadSummary.boardHeightMM == 30)
         precondition(kiCadSummary.panelWidthMM == 40 && kiCadSummary.panelHeightMM == 60)
         let outputText = String(decoding: kiCadOutput, as: UTF8.self)
@@ -102,7 +104,7 @@ struct ParserRegression {
         let (_, roundTripSummary) = try KiCadPanelEngine.panelize(
             data: kiCadOutput, options: PanelOptions(columns: 1, rows: 1))
         precondition(roundTripSummary.boardWidthMM == 40 && roundTripSummary.boardHeightMM == 60)
-        var routedOptions = PanelOptions()
+        var routedOptions = legacyLayoutOptions()
         routedOptions.panelCornerRadiusMM = 0
         routedOptions.horizontalFrameMM = 5; routedOptions.verticalFrameMM = 5
         routedOptions.frameGapMM = 2; routedOptions.columnGapMM = 3; routedOptions.rowGapMM = 3
@@ -623,6 +625,23 @@ struct ParserRegression {
         }
     }
 
+    /// EN: Plain 2 x 2 layout without gaps, frame, tabs or mounting holes. Fixtures that check exact coordinates
+    ///     and counts use this so that they do not depend on the application's default panel settings.
+    ///
+    /// JA: 隙間・外枠・タブ・取付穴のない2×2の配置。座標や個数を厳密に確認するフィクスチャで使い、
+    ///     アプリの初期設定の変更に影響されないようにする。
+    ///
+    /// DE: Einfache 2 x 2-Anordnung ohne Abstände, Rahmen, Stege oder Befestigungsbohrungen. Testdaten, die exakte
+    ///     Koordinaten und Anzahlen prüfen, verwenden sie, damit sie nicht von den Standardeinstellungen abhängen.
+    static func legacyLayoutOptions() -> PanelOptions {
+        var options = PanelOptions(columns: 2, rows: 2)
+        options.columnGapMM = 0; options.rowGapMM = 0
+        options.horizontalFrameMM = 0; options.verticalFrameMM = 0
+        options.frameGapMM = 0; options.addTabs = false
+        options.addMountingHoles = false
+        return options
+    }
+
     static func tryPlan(bounds: RouteRect, options: PanelOptions) -> RoutingPlan {
         try! PanelRouting.plan(contours: [bounds.points], bounds: bounds, options: options)
     }
@@ -658,7 +677,7 @@ struct ParserRegression {
             </elements><signals><signal name="GND"><contactref element="U2" pad="1"/></signal></signals>
             </board></drawing></eagle>
             """
-        let (eagleOutput, _) = try EaglePanelEngine.panelize(data: Data(eagle.utf8), options: PanelOptions())
+        let (eagleOutput, _) = try EaglePanelEngine.panelize(data: Data(eagle.utf8), options: legacyLayoutOptions())
         let xml = try XMLDocument(data: eagleOutput)
         let texts = try xml.nodes(forXPath: "/eagle/drawing/board/plain/text").compactMap { $0 as? XMLElement }
         for text in ["U1", "U2", "U5", "VALUE1", "NAME", "NAME = U7"] {
@@ -697,7 +716,7 @@ struct ParserRegression {
                   (effects (font (size 1 1) (thickness 0.15)) (justify mirror))))
               (gr_rect (start 10 20) (end 30 50) (layer "Edge.Cuts")))
             """
-        let (output, _) = try KiCadPanelEngine.panelize(data: Data(kicad.utf8), options: PanelOptions())
+        let (output, _) = try KiCadPanelEngine.panelize(data: Data(kicad.utf8), options: legacyLayoutOptions())
         let text = String(decoding: output, as: UTF8.self)
         func count(_ value: String) -> Int { text.components(separatedBy: value).count - 1 }
         precondition(count("(fp_text user \"U1\"") == 3)
