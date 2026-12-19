@@ -55,6 +55,10 @@ enum KiCadPanelEngine {
     /// DE: KiCad-Eingabe und Einstellungen prüfen, dann kopierte Daten und Abmessungen zurückgeben.
     ///     Footprint-Koordinaten lokal belassen.
     static func panelize(data: Data, options: PanelOptions) throws -> (Data, PanelSummary) {
+        if options.useVScore {
+            let panel = try compose(data: [data], options: options)
+            return (panel.data, panel.summary)
+        }
         try PanelRouting.validate(options)
         var root = try parseRoot(data)
         guard options.columns > 0, options.rows > 0 else {
@@ -382,7 +386,9 @@ enum KiCadPanelEngine {
     /// DE: Der KiCad-Importer kann bei nicht zugeordneten Beschriftungen oder Standard-Footprint-Feldern UNDEFINED
     ///     ausgeben. Diese Beschriftungen vor dem Zusammenführen korrigieren; elektrischen Elementen keine Kupferlage
     ///     auf Verdacht zuweisen.
-    static func normalizeLayers(data: Data, repairImportedAnnotations: Bool = false) throws -> Data {
+    static func normalizeLayers(
+        data: Data, repairImportedAnnotations: Bool = false, vScoreLayer: String? = nil
+    ) throws -> Data {
         var root = try parseRoot(data)
         var rows: [SExpression] = []
         if case .list(let table) = root.first(where: { $0.head == TextConstants.Common.tokenLayers }) {
@@ -453,7 +459,9 @@ enum KiCadPanelEngine {
                         TextConstants.KiCad.theLayerNameIsMissingFromTheBoardLayerGermanTemplate(name)
                     ))
             }
-            rows.append(.list([.atom(String(number)), .string(name), .atom(TextConstants.KiCad.userTextKind)]))
+            var row: [SExpression] = [.atom(String(number)), .string(name), .atom(TextConstants.KiCad.userTextKind)]
+            if name == vScoreLayer { row.append(.string(TextConstants.Common.vScoreLayerName)) }
+            rows.append(.list(row))
             declared.insert(name)
         }
         let graphicHeads: Set<String> = [
@@ -699,20 +707,20 @@ enum KiCadPanelEngine {
     ///
     /// DE: Platinen mit gleichem Lagenaufbau zusammenführen, Netze und UUIDs trennen und geprüfte Daten sowie
     ///     Abmessungen zurückgeben.
-    static func compose(data: [Data], options: PanelOptions, baseIndex: Int = 0) throws -> (Data, PanelSummary) {
+    static func compose(data: [Data], options: PanelOptions, baseIndex: Int = 0) throws
+        -> (data: Data, summary: PanelSummary, scores: [RouteSegment])
+    {
         let options = options.forSourceCount(data.count)
         guard !data.isEmpty && data.count <= PanelLimits.maxBoardPositions else {
             throw PanelValidation.invalid(
                 TextConstants.KiCad.tokenKiCadPanelEngineComposeData,
                 TextConstants.KiCad.textBoardsTemplate(PanelLimits.maxBoardPositions))
         }
-        try PanelRouting.validate(options)
+        try PanelRouting.validate(options.machiningOptions)
         let roots = try data.map { try parseRoot(normalizeLayers(data: $0)) }
         let shapes = try roots.map { try shape(root: $0) }
         let layout = try PanelCompositionLayout(bounds: shapes.map(\.bounds), options: options)
-        let routing = try PanelRouting.plan(
-            boards: layout.placedContours(shapes), arrayBounds: layout.arrayBounds, options: options,
-            straightEdges: layout.placedStraightEdges(shapes))
+        let (routing, guides) = try layout.machining(shapes: shapes, options: options)
         guard roots.indices.contains(baseIndex) else { throw KiCadPanelError.noEdgeCuts }
         /// EN: Return copper layer names in front-to-back definition order. Compare these arrays to check layer
         ///     stacks.
@@ -791,6 +799,16 @@ enum KiCadPanelEngine {
         }
         let layerPosition = output.firstIndex { $0.head == TextConstants.KiCad.tokenSetup } ?? output.count
         output.insert(.list([.atom(TextConstants.Common.tokenLayers)] + layerRows), at: layerPosition)
+        var vScoreLayer: String?
+        if options.useVScore {
+            vScoreLayer = (1...9).map { TextConstants.KiCad.userLayerPrefix + String($0) }
+                .first { !layerNames.contains($0) }
+            guard vScoreLayer != nil else {
+                throw RoutingError.invalid(L10n.text(
+                    TextConstants.KiCad.vScoreNeedsUserLayerEnglish, TextConstants.KiCad.vScoreNeedsUserLayerJapanese,
+                    TextConstants.KiCad.vScoreNeedsUserLayerGerman))
+            }
+        }
         var netDeclarations: [SExpression] = [], geometry: [SExpression] = [], embedded: [SExpression] = []
         var embeddedByName: [String: String] = [:]
         var nextNet = 1
@@ -928,10 +946,10 @@ enum KiCadPanelEngine {
                 start: BoardPoint(x: $0.a.x, y: $0.a.y), end: BoardPoint(x: $0.b.x, y: $0.b.y),
                 width: max(0.05, options.dimensionLineWidthMM), layer: TextConstants.KiCad.tokenEdgeCuts)
         }
-        geometry += try layout.guides(options: options).map {
+        geometry += guides.map {
             makeLine(
                 start: BoardPoint(x: $0.a.x, y: $0.a.y), end: BoardPoint(x: $0.b.x, y: $0.b.y),
-                width: options.vScoreLineWidthMM, layer: TextConstants.KiCad.tokenDwgsUser)
+                width: options.vScoreLineWidthMM, layer: vScoreLayer ?? TextConstants.KiCad.tokenDwgsUser)
         }
         var holes = routing.mouseBites.map { ($0, options.mouseBiteDiameterMM) }
         if options.addMountingHoles {
@@ -974,7 +992,9 @@ enum KiCadPanelEngine {
             panelWidthMM: b.maxX - b.minX, panelHeightMM: b.maxY - b.minY, columns: options.columns,
             rows: layout.rowCount, dimensionLineWidthMM: options.dimensionLineWidthMM)
         let serialized = Data((SExpression.list(output).render() + TextConstants.Common.newline).utf8)
-        return try PanelValidation.output(normalizeLayers(data: serialized), summary: summary, options: options)
+        let result = try PanelValidation.output(
+            normalizeLayers(data: serialized, vScoreLayer: vScoreLayer), summary: summary, options: options)
+        return (result.0, result.1, options.useVScore ? guides : [])
     }
 
     /// EN: Return routing segments [mm] from validated Edge.Cuts elements. Throw on unsupported shapes.
@@ -1130,16 +1150,19 @@ enum KiCadPanelEngine {
         return (value.truncatingRemainder(dividingBy: full) + full).truncatingRemainder(dividingBy: full)
     }
 
-    /// EN: Apply validated placement offsets [mm]. Do not translate footprint-local coordinates twice.
+    /// EN: Shift footprint anchors and their board-coordinate zones. Leave local pads and graphics in place.
     ///
-    /// JA: 検証済み配置量 [mm] を反映する。フットプリントの内部座標は二重に移動しない。
+    /// JA: フットプリントの基準点と基板座標のゾーンを移動し、ローカル座標のパッド・図形はそのままにする。
     ///
-    /// DE: Geprüfte Platzierungsversätze [mm] anwenden. Lokale Footprint-Koordinaten nicht doppelt verschieben.
+    /// DE: Footprint-Anker und Zonen in Platinenkoordinaten verschieben. Lokale Pads und Grafiken beibehalten.
     private static func translate(_ expression: inout SExpression, dx: Double, dy: Double, footprint: Bool) {
         guard case .list(var parts) = expression else { return }
         if footprint {
             if let atIndex = parts.firstIndex(where: { $0.head == TextConstants.KiCad.tokenAt }) {
                 shiftPointList(&parts[atIndex], dx: dx, dy: dy)
+            }
+            for index in parts.indices where parts[index].head == TextConstants.KiCad.tokenZone {
+                translate(&parts[index], dx: dx, dy: dy, footprint: false)
             }
         } else {
             for index in parts.indices {

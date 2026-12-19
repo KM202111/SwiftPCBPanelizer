@@ -117,6 +117,10 @@ enum TextConstants {
     /// JA: 共通の表示文・区切り・形式識別子。
     /// DE: Gemeinsame Anzeigetexte, Trennzeichen und Formatkennungen.
     enum Common {
+        static let vScoreLayerName = "V-CUT"
+        static let vScoreEnglish = "V-score"
+        static let vScoreJapanese = "Vカット"
+        static let vScoreGerman = "V-Ritzung"
         static let columnsAndRowsMustBeAtLeastOneEnglish = "Columns and rows must be at least one."
         static let columnsAndRowsMustBeAtLeastOneGerman = "Spalten- und Zeilenanzahl müssen mindestens 1 betragen."
         static let tokenEagle = "eagle"
@@ -367,6 +371,9 @@ enum TextConstants {
     /// JA: KiCadの構文識別子・出力書式・多言語エラー文。
     /// DE: KiCad-Syntaxkennungen, Ausgabeformate und lokalisierte Diagnosen.
     enum KiCad {
+        static let vScoreNeedsUserLayerEnglish = "V-score requires a free KiCad user layer (User.1–User.9)."
+        static let vScoreNeedsUserLayerJapanese = "Vカット線の出力には、KiCadの空きユーザーレイヤー（User.1〜User.9）が必要です。"
+        static let vScoreNeedsUserLayerGerman = "Die V-Ritzung benötigt eine freie KiCad-Benutzerebene (User.1–User.9)."
         static let tokenFootprint = "footprint"
         static let tokenSegment = "segment"
         static let tokenVia = "via"
@@ -747,6 +754,15 @@ enum TextConstants {
     /// JA: 基板の合成・ファイル変換・外部処理のエラー文。
     /// DE: Platinenzusammenstellung, Dateikonvertierung und Prozessdiagnosen.
     enum Composition {
+        static let vScoreGridEnglish = "V-scoring requires aligned board rows and columns and at least one seam. Adjust the column count or frame widths."
+        static let vScoreGridJapanese = "Vカットには縦横の境界が揃った配置と、1本以上の分割線が必要です。列数や外枠幅を調整してください。"
+        static let vScoreGridGerman = "V-Ritzung erfordert fluchtende Platinenreihen und -spalten und mindestens eine Trennlinie. Spaltenzahl oder Randbreiten anpassen."
+        static let vScoreStraightEdgesEnglish = "V-scoring requires a horizontal or vertical straight section on each of the four outer sides of every board."
+        static let vScoreStraightEdgesJapanese = "Vカットには各基板の外接矩形の4辺に沿う水平・垂直の直線部分が必要です。"
+        static let vScoreStraightEdgesGerman = "Für die V-Ritzung muss jede Platine auf allen vier Außenseiten einen horizontalen oder vertikalen geraden Abschnitt haben."
+        static let vScoreHoleEnglish = "A V-score line intersects a mounting hole. Adjust the hole offsets, diameter, or frame widths."
+        static let vScoreHoleJapanese = "Vカット線が取付穴に重なっています。穴の位置・径、または外枠幅を調整してください。"
+        static let vScoreHoleGerman = "Eine V-Ritzlinie schneidet eine Befestigungsbohrung. Lochabstände, Durchmesser oder Randbreiten anpassen."
         static let tokenEAGLE = "EAGLE"
         static let tokenKiCad = "KiCad"
         static let addABoardAndSetAtLeastOneRowEnglish = "Add a board and set at least one row and column."
@@ -888,6 +904,8 @@ enum TextConstants {
         static let tokenSilk = "silk-"
         static let textTranslateScaleTemplate = TextTemplate("translate(%@ 0) scale(-1 1)")
         static let textTranslate = "translate(0 0)"
+        static let scoreLineTemplate = TextTemplate(
+            ##"<line x1="%@" y1="%@" x2="%@" y2="%@" stroke="#eaa554" stroke-width="0.18" stroke-dasharray="1.2 0.8"/>"##)
         static let finishedPanelSVGTemplate = TextTemplate(
             #"""
             <?xml version="1.0" encoding="UTF-8"?>
@@ -913,6 +931,7 @@ enum TextConstants {
                   %@
                 </g>
                 <use xlink:href="#panel-material" fill="none" stroke="#9ac5aa" stroke-width="0.085" fill-rule="evenodd"/>
+                %@
                 %@
               </g>
             </svg>
@@ -1085,6 +1104,12 @@ enum TextConstants {
     /// JA: メイン画面の操作文・シンボル・ファイル名・多言語の状態表示。
     /// DE: Hauptfenster-Bedienelemente, Symbole, Dateinamen und lokalisierte Statustexte.
     enum App {
+        static let vScoreDescriptionEnglish = "Score straight seams between touching boards and rails. Route rounded corners and notches."
+        static let vScoreDescriptionJapanese = "基板と外枠の直線部分をVカットし、丸い角や切り欠きはルーターで加工します。"
+        static let vScoreDescriptionGerman = "Gerade Trennlinien zwischen Platinen und Randstreifen ritzen. Runde Ecken und Kerben fräsen."
+        static let vScoreWidthEnglish = "V-score line width"
+        static let vScoreWidthJapanese = "Vカット線幅"
+        static let vScoreWidthGerman = "Breite der Ritzlinie"
         static let applicationNameKey: LocalizedStringKey = "SwiftPCBPanelizer"
         static let artworkAssetName = "PanelizerArtwork"
         static let appIconAssetName = "AppIcon"

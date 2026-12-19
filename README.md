@@ -37,12 +37,18 @@ Variable text uses constant `TextTemplate` or `LocalizedIntegerTemplate` definit
 
 1. Add one or more `.brd` or `.kicad_pcb` files, or drop them into the window.
 2. For one source, set rows and columns to repeat it. For multiple sources, each board is placed once in one shared panel; columns control wrapping and rows are calculated automatically. Row heights follow the tallest board in that row.
-3. Set horizontal and vertical gaps, frame clearance and widths, optional tabs, perforations, guide lines and mounting holes.
+3. Set the frame widths and mounting holes. Set the board and frame gaps for routed tabs and perforations, or enable **V-score**.
 4. Save one panel board with the save dialog. The source files remain unchanged.
 
 EAGLE processing follows the structure and options of `panelize.py` from SWITCHSCIENCE/eagle-panelize: the board outline comes from Dimension layer 20, `plain`, `elements`, and `signals` are duplicated, existing V-score wires on layer 102 are expanded, and a new panel border and optional corner holes are added.
 
 KiCad processing parses the board S-expression and obtains the outline from `Edge.Cuts`. It places board elements and assigns unique UUIDs and internal footprint reference names to copied elements. Panel outlines, separation guide lines and mounting holes can be added. The preview displays the original board contours and the routing that combines the boards, frame and tabs.
+
+## V-score
+
+Enable **V-score** in the frame and routing settings. This sets the board and frame gaps to 0 mm and omits the tabs and mouse bites. Score lines follow straight sections on the four sides of each board's bounding rectangle from one panel edge to the other. Rounded corners and notches are routed. Both previews show score lines as dashed orange lines. Different boards can share a panel when their seams align in a complete grid.
+
+V-score lines are written to EAGLE layer 102 or an available KiCad user layer named `V-CUT`. Dimension 20 / `Edge.Cuts` carries the panel perimeter, corner and notch routing, and internal cutouts. Follow the fabricator's layer instructions when plotting Gerbers.
 
 ## Default panel settings
 

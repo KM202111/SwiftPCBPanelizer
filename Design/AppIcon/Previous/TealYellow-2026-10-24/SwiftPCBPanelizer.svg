@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title id="title">SwiftPCBPanelizer</title>
+  <desc id="description">Two connected circuit boards in teal and warm yellow on an ivory tile, with soft shadows and gentle color gradients.</desc>
+  <defs><linearGradient id="shape0" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFCF2"/><stop offset="1" stop-color="#F3ECDA"/></linearGradient>
+<filter id="shape0Shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="14.0" stdDeviation="11.0" flood-color="#164F43" flood-opacity="0.12"/></filter>
+<linearGradient id="shape3" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2DC5A5"/><stop offset="1" stop-color="#15A18A"/></linearGradient>
+<filter id="shape3Shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10.0" stdDeviation="10.0" flood-color="#164F43" flood-opacity="0.14"/></filter>
+<linearGradient id="shape9" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFE49D"/><stop offset="1" stop-color="#FFCB68"/></linearGradient>
+<filter id="shape9Shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="10.0" stdDeviation="10.0" flood-color="#164F43" flood-opacity="0.14"/></filter></defs>
+  <rect x="64.0" y="64.0" width="896.0" height="896.0" rx="200.0" fill="url(#shape0)" filter="url(#shape0Shadow)"/>
+  <rect x="464.0" y="356.0" width="96.0" height="32.0" rx="8.0" fill="#118F7D"/>
+  <rect x="464.0" y="636.0" width="96.0" height="32.0" rx="8.0" fill="#118F7D"/>
+  <rect x="208.0" y="248.0" width="280.0" height="528.0" rx="40.0" fill="url(#shape3)" filter="url(#shape3Shadow)"/>
+  <polyline points="280.0,648.0 344.0,584.0 344.0,376.0 416.0,376.0" fill="none" stroke="#FFF9EA" stroke-width="28.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="280.0" cy="648.0" r="30.0" fill="#FFF9EA"/>
+  <circle cx="416.0" cy="376.0" r="30.0" fill="#FFF9EA"/>
+  <circle cx="280.0" cy="648.0" r="10.0" fill="#15A18A"/>
+  <circle cx="416.0" cy="376.0" r="10.0" fill="#2DC5A5"/>
+  <rect x="536.0" y="248.0" width="280.0" height="528.0" rx="40.0" fill="url(#shape9)" filter="url(#shape9Shadow)"/>
+  <polyline points="608.0,648.0 672.0,584.0 672.0,376.0 744.0,376.0" fill="none" stroke="#118F7D" stroke-width="28.0" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="608.0" cy="648.0" r="30.0" fill="#118F7D"/>
+  <circle cx="744.0" cy="376.0" r="30.0" fill="#118F7D"/>
+  <circle cx="608.0" cy="648.0" r="10.0" fill="#FFCB68"/>
+  <circle cx="744.0" cy="376.0" r="10.0" fill="#FFE49D"/>
+</svg>

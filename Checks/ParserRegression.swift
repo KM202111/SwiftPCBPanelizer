@@ -33,6 +33,10 @@ import Foundation
 @main
 struct ParserRegression {
     static func main() async throws {
+        if CommandLine.arguments.contains("--v-score-only") {
+            try verifyVScore()
+            return
+        }
         if CommandLine.arguments.contains("--expect-en") {
             precondition(L10n.text("English", "日本語", "Deutsch") == "English")
         }
@@ -43,6 +47,7 @@ struct ParserRegression {
             precondition(L10n.text("English", "日本語", "Deutsch") == "Deutsch")
         }
         try verifyInputValidation()
+        try verifyVScore()
         try verifySafetyFixes()
         try verifyContracts()
         try verifyMultilayerPanels()
@@ -152,6 +157,126 @@ struct ParserRegression {
         print(
             "PASS: EAGLE XML siblings, component references, KiCad root, layout, local coordinates and output re-reading"
         )
+    }
+
+    static func verifyVScore() throws {
+        let kicad = """
+            (kicad_pcb (version 20260206) (generator "pcbnew")
+              (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user) (39 "User.1" user))
+              (setup (pad_to_mask_clearance 0))
+              (gr_rect (start 10 20) (end 30 50) (layer "Edge.Cuts"))
+              (gr_rect (start 12 22) (end 15 25) (layer "Edge.Cuts"))
+              (gr_line (start 13 28) (end 14 28) (layer "User.1"))
+              (footprint "Keepout" (layer "F.Cu") (at 16 27 90)
+                (pad "1" smd rect (at 1 2) (size 1 1) (layers "F.Cu"))
+                (zone (layer "F.Cu") (keepout (tracks not_allowed))
+                  (polygon (pts (xy 16 27) (xy 17 27) (xy 17 28) (xy 16 28))))))
+            """
+        let eagle = """
+            <eagle><drawing><layers>
+              <layer number="20" name="Dimension" color="15" fill="1" visible="yes" active="yes"/>
+              <layer number="102" name="Vscore" color="7" fill="1" visible="yes" active="yes"/>
+            </layers><board><plain>
+              <wire x1="0" y1="0" x2="20" y2="0" width="0" layer="20"/>
+              <wire x1="20" y1="0" x2="20" y2="30" width="0" layer="20"/>
+              <wire x1="20" y1="30" x2="0" y2="30" width="0" layer="20"/>
+              <wire x1="0" y1="30" x2="0" y2="0" width="0" layer="20"/>
+              <wire x1="4" y1="0" x2="4" y2="30" width="0.1" layer="102"/>
+            </plain></board></drawing></eagle>
+            """
+        let kiCadSource = PanelSource(name: "fixture.kicad_pcb", data: Data(kicad.utf8), kind: .kicad)
+        let eagleSource = PanelSource(name: "fixture.brd", data: Data(eagle.utf8), kind: .eagle)
+        var options = PanelOptions()
+        options.useVScore = true
+        options.addVScoreSeparators = true
+
+        let kiCadPanel = try PanelComposer.compose(sources: [kiCadSource], options: options)
+        precondition(kiCadPanel.summary.panelWidthMM == 60 && kiCadPanel.summary.panelHeightMM == 80)
+        let output = String(decoding: kiCadPanel.data, as: UTF8.self)
+        precondition(output.contains("(41 \"User.2\" user \"V-CUT\")"))
+        precondition(output.components(separatedBy: "(layer \"User.2\")").count - 1 == 6)
+        precondition(output.components(separatedBy: "(layer \"User.1\")").count - 1 == 4)
+        precondition(!output.contains("(layer \"Dwgs.User\")"))
+        for point in ["6 7", "26 7", "6 37", "26 37"] {
+            precondition(output.contains("(xy " + point + ")"))
+        }
+        precondition(!output.contains("(xy 16 27)"), "Footprint zones use board coordinates")
+        precondition(output.components(separatedBy: "(at 1 2)").count - 1 == 4, "Pads stay footprint-local")
+        let repeated = try KiCadPanelEngine.panelize(data: kiCadSource.data, options: PanelOptions())
+        let repeatedText = String(decoding: repeated.0, as: UTF8.self)
+        precondition(repeatedText.contains("(xy 38 59)"), "The legacy repeat path also moves footprint zones")
+        let kiCadShape = try KiCadPanelEngine.shape(data: kiCadPanel.data)
+        precondition(kiCadShape.contours.count == 5)
+        precondition(kiCadPanel.scores.count == 6)
+
+        let eaglePanel = try PanelComposer.compose(sources: [eagleSource], options: options)
+        let eagleShape = try EaglePanelEngine.shape(data: eaglePanel.data)
+        precondition(eagleShape.contours.count == 1)
+        let xml = try XMLDocument(data: eaglePanel.data)
+        let scores = try xml.nodes(forXPath: "/eagle/drawing/board/plain/wire[@layer='102']")
+        precondition(scores.count == 6)
+        let seams = try xml.nodes(forXPath:
+            "/eagle/drawing/board/plain/wire[@layer='102'][@x1='20'][@x2='20'][@y1='-10'][@y2='70']")
+        precondition(seams.count == 1)
+        let holes = try xml.nodes(forXPath: "/eagle/drawing/board/plain/hole")
+        precondition(holes.count == 4)
+
+        let shape = try KiCadPanelEngine.shape(data: kiCadSource.data)
+        var frameless = options
+        frameless.verticalFrameMM = 0
+        frameless.horizontalFrameMM = 0
+        frameless.addMountingHoles = false
+        let layout = try PanelCompositionLayout(bounds: [shape.bounds], options: frameless)
+        let machining = try layout.machining(shapes: [shape], options: frameless)
+        precondition(machining.guides.count == 2)
+        precondition(machining.guides[0].a == RoutePoint(x: 20, y: 0))
+        precondition(machining.guides[0].b == RoutePoint(x: 20, y: 60))
+        precondition(machining.routing.mouseBites.isEmpty)
+
+        let roundedOutline = try PanelRouting.roundedRectangle(shape.bounds, radius: 2)
+        let straightSides = PanelRouting.edges(roundedOutline).filter {
+            abs($0.a.x - $0.b.x) < 1e-8 || abs($0.a.y - $0.b.y) < 1e-8
+        }
+        let rounded = PanelBoardShape(bounds: shape.bounds, contours: [roundedOutline], straightEdges: straightSides)
+        for settings in [options, frameless] {
+            let layout = try PanelCompositionLayout(bounds: [rounded.bounds], options: settings)
+            let result = try layout.machining(shapes: [rounded], options: settings)
+            let cutouts = try PanelRouting.closedLoops(result.routing.segments)
+            func solid(_ x: Double, _ y: Double) -> Bool {
+                cutouts.filter { PanelRouting.pointInside(RoutePoint(x: x, y: y), loop: $0) }.count % 2 == 1
+            }
+            precondition(result.guides.count == (settings.verticalFrameMM > 0 ? 6 : 2))
+            precondition(!solid(19.9, 29.9), "Rounded corners must remain routed at score intersections")
+            precondition(solid(19.9, 25), "Straight score seams must retain material")
+        }
+
+        func rejects(_ shapes: [PanelBoardShape], options: PanelOptions) throws {
+            let layout = try PanelCompositionLayout(bounds: shapes.map(\.bounds), options: options)
+            do {
+                _ = try layout.machining(shapes: shapes, options: options)
+                preconditionFailure("Invalid V-score geometry was accepted")
+            } catch is RoutingError {}
+        }
+        let skewed = shape.bounds.points.dropLast() + [RoutePoint(x: 12, y: 50)]
+        let nonrectangular = PanelBoardShape(
+            bounds: shape.bounds, contours: [Array(skewed)], straightEdges: PanelRouting.edges(Array(skewed)))
+        try rejects([nonrectangular], options: options)
+        try rejects([shape, shape, shape], options: options)
+        func rectangle(width: Double) -> PanelBoardShape {
+            let bounds = RouteRect(minX: 0, minY: 0, maxX: width, maxY: 30)
+            return PanelBoardShape(bounds: bounds, contours: [bounds.points], straightEdges: PanelRouting.edges(bounds.points))
+        }
+        try rejects([rectangle(width: 15), rectangle(width: 25), shape, shape], options: options)
+        var holeOnSeam = options
+        holeOnSeam.mountingHoleOffsetXMM = 10
+        try rejects([shape], options: holeOnSeam)
+
+        if CommandLine.arguments.contains("--samples") {
+            try verifyKiCadReload(kiCadPanel.data, label: "V-score layer", layer: "User.2")
+            let mixed = try PanelComposer.compose(sources: [kiCadSource, eagleSource], options: options)
+            try verifyKiCadReload(mixed.data, label: "Mixed V-score panel", layer: "Edge.Cuts")
+        }
+        print("PASS: V-score outline, cutouts, seam locations, dedicated layers and invalid layouts")
     }
 
     static func verifyInputValidation() throws {
@@ -298,6 +423,7 @@ struct ParserRegression {
             center: RoutePoint(x: 0, y: 0), width: .infinity, height: 1, angle: 0, front: true, back: true)
         rejects { try PanelValidation.drills([invalidHole]) }
         var options = PanelOptions(); options.addMountingHoles = true
+        options.mountingHoleOffsetXMM = 1
         rejects { try PanelValidation.mountingHoles(width: 20, height: 20, options: options) }
         options.mountingHoleOffsetXMM = 2; options.mountingHoleOffsetYMM = 2
         try PanelValidation.mountingHoles(width: 20, height: 20, options: options)
@@ -410,7 +536,7 @@ struct ParserRegression {
     ///
     /// DE: Prüfen, dass KiCad selbst die zurückgegebene mehrlagige Platine laden und SVGs ihrer Innenlagen erzeugen
     ///     kann.
-    static func verifyKiCadReload(_ data: Data, label: String) throws {
+    static func verifyKiCadReload(_ data: Data, label: String, layer: String = "In1.Cu") throws {
         guard let executable = KiCadImporter.executable else {
             preconditionFailure("KiCad is required for sample checks")
         }
@@ -429,7 +555,7 @@ struct ParserRegression {
         let process = Process()
         process.executableURL = executable
         process.arguments = [
-            "pcb", "export", "svg", "--layers", "In1.Cu", "--mode-single", "--exclude-drawing-sheet", "--output",
+            "pcb", "export", "svg", "--layers", layer, "--mode-single", "--exclude-drawing-sheet", "--output",
             svg.path, board.path,
         ]
         process.standardOutput = handle

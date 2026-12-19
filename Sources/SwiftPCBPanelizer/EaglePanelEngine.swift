@@ -96,6 +96,7 @@ struct PanelOptions: Equatable {
     ///
     /// DE: Linienbreite der Ausgabekontur [mm], getrennt von den physischen Abmessungen der Anordnung.
     var dimensionLineWidthMM = 0.01
+    var useVScore = false
     var addVScoreSeparators = false
     var vScoreLineWidthMM = 0.1
     /// EN: Routed clearance between the board array and the inside of the frame [mm].
@@ -378,6 +379,11 @@ enum EaglePanelEngine {
     /// DE: EAGLE-Quelldaten und Platzierungseinstellungen prüfen; kopiertes XML und geprüfte Abmessungen [mm]
     ///     zurückgeben.
     static func panelize(data: Data, options: PanelOptions) throws -> (Data, PanelSummary) {
+        if options.useVScore {
+            let panel = try compose(
+                sources: [PanelSource(name: TextConstants.Common.empty, data: data, kind: .eagle)], options: options)
+            return (panel.data, panel.summary)
+        }
         try PanelRouting.validate(options)
         guard options.columns >= 1, options.rows >= 1 else { throw EaglePanelError.invalidCount }
         for (name, value) in [
@@ -780,7 +786,9 @@ enum EaglePanelEngine {
     ///
     /// DE: EAGLE-Platinen mit gleichem Kupferlagenaufbau platzieren. Argumente, Fräskonturen, Ausgabe-XML und
     ///     Abmessungen prüfen.
-    static func compose(sources: [PanelSource], options: PanelOptions) throws -> (Data, PanelSummary) {
+    static func compose(sources: [PanelSource], options: PanelOptions) throws
+        -> (data: Data, summary: PanelSummary, scores: [RouteSegment])
+    {
         let options = options.forSourceCount(sources.count)
         guard
             !sources.isEmpty && sources.count <= PanelLimits.maxBoardPositions
@@ -794,9 +802,7 @@ enum EaglePanelEngine {
         let layout = try PanelCompositionLayout(bounds: shapes.map(\.bounds), options: options)
         var routingOptions = options
         routingOptions.tabsTop = options.tabsBottom; routingOptions.tabsBottom = options.tabsTop
-        let routing = try PanelRouting.plan(
-            boards: layout.placedContours(shapes), arrayBounds: layout.arrayBounds, options: routingOptions,
-            straightEdges: layout.placedStraightEdges(shapes))
+        let (routing, guides) = try layout.machining(shapes: shapes, options: routingOptions)
         // EN: The existing one-board export freezes visible NAME/VALUE labels before component identifiers and
         //     library names are namespaced for the panel.
         // JA: 既存の単一基板出力で表示用NAME/VALUEラベルを固定してから、パネル用に部品識別子とライブラリ名へ名前空間を付ける。
@@ -862,6 +868,7 @@ enum EaglePanelEngine {
                     .children.compactMap { $0.attributes[TextConstants.Eagle.tokenNumber] }
                     ?? []
             })
+        if options.useVScore { usedNumbers.insert(vScoreLayer) }
         var nextClass = 0
         var classSets: [String: [String: String]] = [:]
         /// EN: Translate input-validated elements [mm] and reconcile internal identifiers and layer references. The
@@ -989,7 +996,10 @@ enum EaglePanelEngine {
                 classSets[classSignature] = classMap
             }
             for item in source.child(named: TextConstants.Eagle.tokenPlain)?.children ?? []
-            where item.attributes[TextConstants.Common.tokenLayer] != dimensionLayer {
+            where item.attributes[TextConstants.Common.tokenLayer] != dimensionLayer
+                && !(options.useVScore && item.name == TextConstants.Eagle.tokenWire
+                    && item.attributes[TextConstants.Common.tokenLayer] == vScoreLayer)
+            {
                 let copy = item.deepCopy(); move(copy, by: placement.offset, prefix: prefix, layers: layerMap);
                 plain.children.append(copy)
             }
@@ -1008,8 +1018,8 @@ enum EaglePanelEngine {
                 move(copy, by: placement.offset, prefix: prefix, layers: layerMap); signals.children.append(copy)
             }
         }
-        if !layers.children.contains(where: { $0.attributes[TextConstants.Eagle.tokenNumber] == vScoreLayer })
-            && options.addVScoreSeparators
+        if (options.addVScoreSeparators || options.useVScore)
+            && !layers.children.contains(where: { $0.attributes[TextConstants.Eagle.tokenNumber] == vScoreLayer })
         {
             layers.children.append(
                 EagleXMLNode(
@@ -1028,7 +1038,7 @@ enum EaglePanelEngine {
                 x1: $0.a.x, y1: $0.a.y, x2: $0.b.x, y2: $0.b.y, width: options.dimensionLineWidthMM,
                 layer: dimensionLayer)
         }
-        plain.children += try layout.guides(options: options).map {
+        plain.children += guides.map {
             wire(x1: $0.a.x, y1: $0.a.y, x2: $0.b.x, y2: $0.b.y, width: options.vScoreLineWidthMM, layer: vScoreLayer)
         }
         var holes = routing.mouseBites.map { ($0, options.mouseBiteDiameterMM) }
@@ -1060,7 +1070,7 @@ enum EaglePanelEngine {
             rows: layout.rowCount, dimensionLineWidthMM: options.dimensionLineWidthMM)
         let result = try PanelValidation.output(EagleXMLWriter.serialize(output), summary: summary, options: options)
         _ = try EagleXMLParser.parse(result.0)
-        return result
+        return (result.0, result.1, options.useVScore ? guides : [])
     }
 
     /// EN: Convert XML outline elements to segments [mm]. Throw on unsupported elements or invalid arcs.

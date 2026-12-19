@@ -82,7 +82,7 @@ enum PanelArtworkRenderer {
     static func generate(sources: [PanelSource], options: PanelOptions, progress: (String) -> Void) throws
         -> PanelArtwork
     {
-        try PanelRouting.validate(options.forSourceCount(sources.count))
+        try PanelRouting.validate(options.forSourceCount(sources.count).machiningOptions)
         guard !sources.isEmpty && sources.count <= PanelLimits.maxBoardPositions else {
             throw PanelValidation.invalid(
                 TextConstants.Artwork.tokenPanelArtworkRendererSources, TextConstants.Artwork.textNonemptyBoundedInput)
@@ -101,7 +101,8 @@ enum PanelArtworkRenderer {
                 TextConstants.Artwork.creatingThePanelBoardGerman))
         let panel = try PanelComposer.compose(sources: sources, options: options)
         let data: Data
-        if panel.fileExtension == TextConstants.Common.tokenBrd {
+        let isEagle = panel.fileExtension == TextConstants.Common.tokenBrd
+        if isEagle {
             progress(
                 L10n.text(
                     TextConstants.Artwork.preparingEAGLEArtworkEnglish,
@@ -113,6 +114,18 @@ enum PanelArtworkRenderer {
             data = panel.data
         }
         let shape = try KiCadPanelEngine.shape(data: data)
+        var scores = panel.scores
+        if isEagle && !scores.isEmpty {
+            // EN: Align the Y-reflected EAGLE score geometry with the imported KiCad outline.
+            // JA: EAGLEのVカット線のY軸を反転し、取り込んだKiCadの外形に合わせる。
+            // DE: V-Ritzlinien aus EAGLE an der Y-Achse spiegeln und an der KiCad-Kontur ausrichten.
+            let native = try EaglePanelEngine.shape(data: panel.data).bounds
+            func importedPoint(_ point: RoutePoint) -> RoutePoint {
+                RoutePoint(x: shape.bounds.minX + point.x - native.minX,
+                           y: shape.bounds.minY + native.maxY - point.y)
+            }
+            scores = scores.map { RouteSegment(a: importedPoint($0.a), b: importedPoint($0.b)) }
+        }
         let drills = try KiCadPanelEngine.previewDrills(data: data)
         let fm = FileManager.default
         let work = fm.temporaryDirectory.appendingPathComponent(
@@ -160,7 +173,7 @@ enum PanelArtworkRenderer {
                     TextConstants.Artwork.tokenArtworkLayers, TextConstants.Artwork.tokenCuMaskSilkS)
             }
             images[face] = try assemble(
-                shape: shape, drills: drills, copper: copper, mask: mask, silk: silk, face: face)
+                shape: shape, drills: drills, scores: scores, copper: copper, mask: mask, silk: silk, face: face)
         }
         guard let front = images[.front], let back = images[.back] else {
             throw PanelValidation.invalid(TextConstants.Artwork.tokenArtworkFaces, TextConstants.Artwork.tokenFrontBack)
@@ -254,7 +267,7 @@ enum PanelArtworkRenderer {
     /// DE: Konturen, Bohrungen und Lagen-SVGs prüfen und zu einem eigenständig darstellbaren fertigen SVG
     ///     zusammensetzen.
     private static func assemble(
-        shape: PanelBoardShape, drills: [PanelPreviewDrill], copper: String, mask: String, silk: String,
+        shape: PanelBoardShape, drills: [PanelPreviewDrill], scores: [RouteSegment], copper: String, mask: String, silk: String,
         face: PanelArtworkFace
     ) throws -> String {
         try PanelValidation.shape(shape, field: TextConstants.Artwork.tokenAssembleShape)
@@ -277,6 +290,10 @@ enum PanelArtworkRenderer {
             face == .back
             ? TextConstants.Artwork.textTranslateScaleTemplate(number(b.minX + b.maxX))
             : TextConstants.Artwork.textTranslate
+        let scoreMarkup = scores.map { segment in
+            TextConstants.Artwork.scoreLineTemplate(
+                number(segment.a.x), number(segment.a.y), number(segment.b.x), number(segment.b.y))
+        }.joined()
         let result = TextConstants.Artwork.finishedPanelSVGTemplate(
             number(w), number(h), viewBox, face.rawValue, boardPath, number(x), number(y), number(w), number(h),
             number(x), number(y), number(w), number(h),
@@ -284,7 +301,7 @@ enum PanelArtworkRenderer {
             number(h), number(x), number(y), number(w), number(h), openings, transform, copperGreen, copperGold,
             silkscreen,
             holes.map { hole($0, fill: TextConstants.Common.tokenNone, stroke: TextConstants.Artwork.colorHex183B31) }
-                .joined())
+                .joined(), scoreMarkup)
         try PanelValidation.document(Data(result.utf8), field: TextConstants.Artwork.tokenAssembleOutputSVG)
         let parsed = try XMLDocument(xmlString: result, options: [.nodeLoadExternalEntitiesNever])
         guard parsed.rootElement()?.localName == TextConstants.Artwork.tokenSvg else {

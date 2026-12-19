@@ -1234,7 +1234,7 @@ enum PanelRouting {
     ///
     /// DE: Innere und äußere Materialbereiche vergleichen und nur Randsegmente zurückgeben. Veraltete Berechnungen
     ///     bei Abbruchanforderung beenden.
-    private static func unionBoundary(_ segments: [RouteSegment], material: (RoutePoint) -> Bool) throws
+    static func unionBoundary(_ segments: [RouteSegment], material: (RoutePoint) -> Bool) throws
         -> [RouteSegment]
     {
         var cuts = Array(repeating: [0.0, 1.0], count: segments.count)
@@ -1272,14 +1272,13 @@ enum PanelRouting {
                 }
             }
         }
-        /// EN: Round endpoint discrepancies from calculation error to 1e-6 mm increments. Inputs were range-checked.
+        /// EN: Round endpoints to 1e-6 mm and canonicalize zero so segment keys match.
         ///
-        /// JA: 計算誤差による端点のずれを1e-6 mm単位へ丸める。入力は範囲検証済み。
+        /// JA: 端点を1e-6 mm単位に丸め、ゼロの符号を統一して同じ線分を識別する。
         ///
-        /// DE: Berechnungsbedingte Endpunktabweichungen auf Schritte von 1e-6 mm runden. Die Eingaben wurden auf
-        ///     ihren Wertebereich geprüft.
+        /// DE: Endpunkte auf 1e-6 mm runden und das Vorzeichen der Null für übereinstimmende Segmentschlüssel vereinheitlichen.
         func snap(_ p: RoutePoint) -> RoutePoint {
-            RoutePoint(x: (p.x * 1e6).rounded() / 1e6, y: (p.y * 1e6).rounded() / 1e6)
+            RoutePoint(x: (p.x * 1e6).rounded() / 1e6 + 0.0, y: (p.y * 1e6).rounded() / 1e6 + 0.0)
         }
         var seen: Set<String> = [], result: [RouteSegment] = []
         for index in segments.indices {

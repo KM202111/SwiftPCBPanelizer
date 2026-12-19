@@ -436,14 +436,16 @@ private struct PanelizerHomeView: View {
                         TextConstants.Common.columnSpacingEnglish, TextConstants.App.columnSpacingJapanese,
                         TextConstants.Common.columnSpacingGerman), symbol: TextConstants.App.tokenArrowLeftAndRight
                 ) {
-                    measurementField(value: $options.columnGapMM)
+                    measurementField(value: options.useVScore ? .constant(0) : $options.columnGapMM)
+                        .disabled(options.useVScore)
                 }
                 settingCard(
                     title: L10n.text(
                         TextConstants.Common.rowSpacingEnglish, TextConstants.App.rowSpacingJapanese,
                         TextConstants.Common.rowSpacingGerman), symbol: TextConstants.App.tokenArrowUpAndDown
                 ) {
-                    measurementField(value: $options.rowGapMM)
+                    measurementField(value: options.useVScore ? .constant(0) : $options.rowGapMM)
+                        .disabled(options.useVScore)
                 }
             }
         }
@@ -467,14 +469,17 @@ private struct PanelizerHomeView: View {
                     TextConstants.App.setUpTheFrameConnectingTabsAndMachiningFeaturesEnglish,
                     TextConstants.App.setUpTheFrameConnectingTabsAndMachiningFeaturesJapanese,
                     TextConstants.App.setUpTheFrameConnectingTabsAndMachiningFeaturesGerman))
-            frameSettingsCard
-            tabSettingsCard
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 280 * textScale), spacing: 16, alignment: .topLeading)],
                 alignment: .leading, spacing: 16
             ) {
-                guideSettingsCard
+                vScoreSettingsCard
                 mountingHoleSettingsCard
+            }
+            frameSettingsCard
+            if !options.useVScore {
+                tabSettingsCard
+                guideSettingsCard
             }
         }
     }
@@ -503,12 +508,15 @@ private struct PanelizerHomeView: View {
                 labeledMeasurement(
                     L10n.text(
                         TextConstants.App.frameClearanceEnglish, TextConstants.App.frameClearanceJapanese,
-                        TextConstants.App.frameClearanceGerman), value: $options.frameGapMM)
+                        TextConstants.App.frameClearanceGerman),
+                    value: options.useVScore ? .constant(0) : $options.frameGapMM)
+                    .disabled(options.useVScore)
                 labeledMeasurement(
                     L10n.text(
                         TextConstants.App.panelCornerRadiusEnglish, TextConstants.App.panelCornerRadiusJapanese,
                         TextConstants.App.panelCornerRadiusGerman),
-                    value: $options.panelCornerRadiusMM)
+                    value: options.useVScore ? .constant(0) : $options.panelCornerRadiusMM)
+                    .disabled(options.useVScore)
             }
             Divider()
             HStack(alignment: .center, spacing: 20) {
@@ -671,6 +679,22 @@ private struct PanelizerHomeView: View {
                 L10n.text(
                     TextConstants.Common.guideLineWidthEnglish, TextConstants.App.guideLineWidthJapanese,
                     TextConstants.Common.guideLineWidthGerman), value: $options.vScoreLineWidthMM)
+        }
+    }
+
+    private var vScoreSettingsCard: some View {
+        routingCard(
+            title: L10n.text(
+                TextConstants.Common.vScoreEnglish, TextConstants.Common.vScoreJapanese, TextConstants.Common.vScoreGerman),
+            subtitle: L10n.text(
+                TextConstants.App.vScoreDescriptionEnglish, TextConstants.App.vScoreDescriptionJapanese,
+                TextConstants.App.vScoreDescriptionGerman),
+            symbol: TextConstants.App.tokenScissors, isEnabled: $options.useVScore
+        ) {
+            labeledMeasurement(
+                L10n.text(
+                    TextConstants.App.vScoreWidthEnglish, TextConstants.App.vScoreWidthJapanese,
+                    TextConstants.App.vScoreWidthGerman), value: $options.vScoreLineWidthMM)
         }
     }
 
@@ -1258,6 +1282,14 @@ private struct PanelLayoutPreview: View {
                             TextConstants.App.panelRoutingEnglish, TextConstants.App.panelRoutingJapanese,
                             TextConstants.App.panelRoutingGerman), systemImage: TextConstants.App.tokenRectangleDashed
                     ).foregroundStyle(.indigo)
+                    if displayedOptions.useVScore {
+                        Label(
+                            L10n.text(
+                                TextConstants.Common.vScoreEnglish, TextConstants.Common.vScoreJapanese,
+                                TextConstants.Common.vScoreGerman), systemImage: TextConstants.App.tokenScissors
+                        )
+                        .foregroundStyle(.orange)
+                    }
                     if displayedOptions.addTabs {
                         Label(
                             L10n.text(
@@ -1299,7 +1331,7 @@ private struct PanelLayoutPreview: View {
             // DE: Einstellungsänderungen verzögert bündeln und veraltete Geometrieberechnungen abbrechen, damit sich
             //     keine unabhängigen Aufgaben ansammeln.
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
-            let boards = documents, configuration = options.forSourceCount(documents.count)
+            let boards = documents, configuration = options.forSourceCount(documents.count).machiningOptions
             let worker = Task.detached(priority: .userInitiated) { () -> Result<RenderedPanel, Error> in
                 Result {
                     let isCrossFormat = boards.contains { $0.kind == .kicad } && boards.contains { $0.kind == .eagle }
@@ -1327,13 +1359,11 @@ private struct PanelLayoutPreview: View {
                         routingOptions.tabsBottom = configuration.tabsTop
                     }
                     let placed = try layout.placedContours(shapes)
-                    let routing = try PanelRouting.plan(
-                        boards: placed, arrayBounds: layout.arrayBounds, options: routingOptions,
-                        straightEdges: layout.placedStraightEdges(shapes))
+                    let (routing, guides) = try layout.machining(shapes: shapes, options: routingOptions)
                     let loops = try PanelRouting.closedLoops(routing.segments)
                     return RenderedPanel(
                         sourceIDs: boards.map(\.id), options: configuration, layout: layout, contours: placed,
-                        materialLoops: loops, routing: routing, guides: try layout.guides(options: configuration),
+                        materialLoops: loops, routing: routing, guides: guides,
                         flipY: flip)
                 }
             }

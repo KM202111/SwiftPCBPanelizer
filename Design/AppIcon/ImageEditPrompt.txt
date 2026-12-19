@@ -1,0 +1,14 @@
+Built-in tool: image_gen.imagegen
+Reference: /Users/hoehoe/Downloads/image_6d821c95.jpg
+Output: 1254 x 1254 RGBA PNG
+Packaging: alpha-visible content bounds cropped from 1254 x 1254 to 1211 x 1198, then resized to each square icon slot. No external margin is added. Rounded corners remain transparent.
+
+Use case: background-extraction
+Asset type: replacement macOS SwiftPCBPanelizer app icon, square transparent PNG master.
+Input images: Image 1 is the user's exact design reference comparison sheet.
+Primary request: Extract and faithfully reproduce ONLY the upper row's far-right largest icon labeled 100px: a SINGLE black PCB on a dark rounded-square panel, one large central square gold IC, gold pads and tracks, a pale thin continuous inner outline with small side routing details. This is one board, NOT a 2x2 or multi-board grid.
+Composition/framing: Straight-on, upright, square. Enlarge the selected rounded-square outer black body to fill the square image edge to edge: its top, bottom, left, and right outer boundaries should reach their respective canvas edges. NO transparent padding or wallpaper margin around the panel. Preserve the naturally transparent extreme corner cutouts from its rounded silhouette. Do not clip the board, corner rounding, or internal artwork.
+Invariants: Preserve the upper-right reference's exact single-board layout, central gold IC, connector pads, small components, dark surface depth, slim silver inner board outline, and corner mounting details. No redesign, no added dashed border or extra boards.
+Scene/backdrop: Genuinely transparent outside the rounded square, no white backdrop and no fake checkerboard. No cast shadow extending outside the square.
+Avoid: All other five icons, 40px/64px/100px captions, comparison sheet, wallpapers, surrounding whitespace, device mockup, gradients outside the icon, added letters or logos.
+Return only the single finished icon as a high-resolution square transparent PNG.

@@ -43,6 +43,20 @@ struct PanelSource {
 }
 
 extension PanelOptions {
+    /// EN: V-scoring uses touching boards and rails, with square panel corners.
+    /// JA: Vカットでは基板と外枠を密着させ、パネルの角を直角にする。
+    /// DE: Beim V-Ritzen grenzen Platinen und Randstreifen direkt aneinander. Die Panelecken sind rechtwinklig.
+    var machiningOptions: PanelOptions {
+        guard useVScore else { return self }
+        var result = self
+        result.columnGapMM = 0
+        result.rowGapMM = 0
+        result.frameGapMM = 0
+        result.panelCornerRadiusMM = 0
+        result.addTabs = false
+        return result
+    }
+
     /// EN: Normalize multiple inputs so each board is placed once. The caller checks the range.
     ///
     /// JA: 複数入力では各基板を1回ずつ配置する行列数へ正規化する。範囲チェックは呼び出し元で行う。
@@ -89,7 +103,7 @@ struct PanelCompositionLayout {
     let rowCount: Int
 
     init(bounds: [RouteRect], options: PanelOptions) throws {
-        let options = options.forSourceCount(bounds.count)
+        let options = options.forSourceCount(bounds.count).machiningOptions
         try PanelRouting.validate(options)
         guard !bounds.isEmpty, options.columns > 0, options.rows > 0 else {
             throw RoutingError.invalid(
@@ -223,12 +237,114 @@ struct PanelCompositionLayout {
         }
     }
 
-    /// EN: Full-panel V-score guides must stay in gaps for their entire length. Only emit a guide if no board
+    /// EN: Share the machining geometry between the preview and both file formats.
+    /// JA: プレビューと両方のファイル形式で共通の加工形状を使う。
+    /// DE: Dieselbe Bearbeitungsgeometrie für Vorschau und beide Dateiformate verwenden.
+    func machining(shapes: [PanelBoardShape], options: PanelOptions) throws
+        -> (routing: RoutingPlan, guides: [RouteSegment])
+    {
+        if options.useVScore {
+            return try vScoreMachining(shapes: shapes, options: options)
+        }
+        let routing = try PanelRouting.plan(
+            boards: placedContours(shapes), arrayBounds: arrayBounds, options: options,
+            straightEdges: placedStraightEdges(shapes))
+        return (routing, try guides(options: options))
+    }
+
+    /// EN: Score aligned board edges and route the spaces left by rounded corners, notches and internal cutouts.
+    /// JA: 揃った基板辺にVカットを入れ、丸い角・切り欠き・内部の切り抜きはルーターで加工する。
+    /// DE: Fluchtende Platinenkanten ritzen und Freiräume an Rundungen, Kerben und Innenausschnitten fräsen.
+    private func vScoreMachining(
+        shapes: [PanelBoardShape], options: PanelOptions
+    ) throws -> (routing: RoutingPlan, guides: [RouteSegment]) {
+        let tolerance = PanelLimits.rectangularOutlineToleranceMM
+        let invalidGrid = RoutingError.invalid(L10n.text(
+            TextConstants.Composition.vScoreGridEnglish, TextConstants.Composition.vScoreGridJapanese,
+            TextConstants.Composition.vScoreGridGerman))
+        guard placements.allSatisfy({ shapes.indices.contains($0.sourceIndex) }) else { throw invalidGrid }
+        let rows = Dictionary(grouping: placements, by: \.row)
+        for row in rows.values {
+            let rowMaxY = row[0].bounds.maxY
+            guard abs(row.last!.bounds.maxX - arrayBounds.maxX) <= tolerance,
+                row.allSatisfy({ abs($0.bounds.maxY - rowMaxY) <= tolerance })
+            else { throw invalidGrid }
+        }
+
+        let boxes = placements.map(\.bounds)
+        let b = panelBounds
+        func interiorPositions(_ coordinates: [Double], lower: Double, upper: Double) -> [Double] {
+            coordinates.sorted().reduce(into: [Double]()) { values, coordinate in
+                if coordinate - (values.last ?? lower) > tolerance, coordinate < upper - tolerance {
+                    values.append(coordinate)
+                }
+            }
+        }
+        let vertical = interiorPositions(boxes.flatMap { [$0.minX, $0.maxX] }, lower: b.minX, upper: b.maxX)
+        let horizontal = interiorPositions(
+            rows.values.map { $0[0].bounds.minY } + [arrayBounds.maxY], lower: b.minY, upper: b.maxY)
+        guard !vertical.isEmpty || !horizontal.isEmpty,
+            vertical.allSatisfy({ x in !boxes.contains { $0.minX + tolerance < x && x < $0.maxX - tolerance } })
+        else { throw invalidGrid }
+        let guides = vertical.map {
+            RouteSegment(a: RoutePoint(x: $0, y: b.minY), b: RoutePoint(x: $0, y: b.maxY))
+        } + horizontal.map {
+            RouteSegment(a: RoutePoint(x: b.minX, y: $0), b: RoutePoint(x: b.maxX, y: $0))
+        }
+
+        if options.addMountingHoles {
+            let radius = options.mountingHoleDrillMM / 2
+            let xCenters = [b.minX + options.mountingHoleOffsetXMM, b.maxX - options.mountingHoleOffsetXMM]
+            let yCenters = [b.minY + options.mountingHoleOffsetYMM, b.maxY - options.mountingHoleOffsetYMM]
+            guard !vertical.contains(where: { x in xCenters.contains { abs($0 - x) <= radius } }),
+                !horizontal.contains(where: { y in yCenters.contains { abs($0 - y) <= radius } })
+            else {
+                throw RoutingError.invalid(L10n.text(
+                    TextConstants.Composition.vScoreHoleEnglish, TextConstants.Composition.vScoreHoleJapanese,
+                    TextConstants.Composition.vScoreHoleGerman))
+            }
+        }
+
+        for shape in shapes {
+            try Task.checkCancellation()
+            try PanelValidation.shape(shape, field: TextConstants.Composition.tokenPlacedContoursInput)
+            let bounds = shape.bounds
+            let sides = PanelRouting.edges(bounds.points)
+            func supportsScore(_ edge: RouteSegment, on side: RouteSegment) -> Bool {
+                guard (edge.b - edge.a).length > tolerance else { return false }
+                if side.a.x == side.b.x {
+                    return abs(edge.a.x - side.a.x) <= tolerance && abs(edge.b.x - side.a.x) <= tolerance
+                }
+                return abs(edge.a.y - side.a.y) <= tolerance && abs(edge.b.y - side.a.y) <= tolerance
+            }
+            guard sides.allSatisfy({ side in shape.straightEdges.contains { supportsScore($0, on: side) } })
+            else {
+                throw RoutingError.invalid(L10n.text(
+                    TextConstants.Composition.vScoreStraightEdgesEnglish, TextConstants.Composition.vScoreStraightEdgesJapanese,
+                    TextConstants.Composition.vScoreStraightEdgesGerman))
+            }
+        }
+        let contours = try placedContours(shapes)
+        let candidates = PanelRouting.edges(b.points) + boxes.flatMap { PanelRouting.edges($0.points) }
+            + contours.flatMap { $0.flatMap { PanelRouting.edges($0) } }
+        let segments = try PanelRouting.unionBoundary(candidates) { point in
+            guard b.contains(point) else { return false }
+            if let index = boxes.firstIndex(where: { $0.contains(point) }) {
+                return contours[index].filter { PanelRouting.pointInside(point, loop: $0) }.count % 2 == 1
+            }
+            return true
+        }
+        let routing = RoutingPlan(segments: segments, mouseBites: [])
+        try PanelValidation.routing(routing, inside: b)
+        return (routing, guides)
+    }
+
+    /// EN: Full-panel guides must stay in gaps for their entire length. Only emit a guide if no board
     ///     bounding box crosses it.
     ///
-    /// JA: パネル全体を横断するVカットガイドは、全長にわたって隙間内にある必要がある。基板の外接矩形と交差しないガイドだけを出力する。
+    /// JA: パネル全体を横断する分割ガイドは、全長にわたって隙間内にある必要がある。基板の外接矩形と交差しないガイドだけを出力する。
     ///
-    /// DE: Durchgehende V-Nut-Hilfslinien müssen über ihre gesamte Länge in Zwischenräumen liegen. Nur Linien
+    /// DE: Durchgehende Trennhilfslinien müssen über ihre gesamte Länge in Zwischenräumen liegen. Nur Linien
     ///     ausgeben, die kein Platinenbegrenzungsrechteck schneiden.
     func guides(options: PanelOptions) throws -> [RouteSegment] {
         try PanelRouting.validate(options)
@@ -291,7 +407,7 @@ enum PanelComposer {
     /// DE: Das Eingabeformat erkennen und an die passende Engine übergeben. Die Ausgabe vor der Rückgabe erneut
     ///     parsen und ihre Abmessungen vergleichen.
     static func compose(sources: [PanelSource], options: PanelOptions) throws -> (
-        data: Data, summary: PanelSummary, fileExtension: String
+        data: Data, summary: PanelSummary, fileExtension: String, scores: [RouteSegment]
     ) {
         let options = options.forSourceCount(sources.count)
         guard !sources.isEmpty && sources.count <= PanelLimits.maxBoardPositions else {
@@ -303,8 +419,8 @@ enum PanelComposer {
         }
         if sources.allSatisfy({ $0.kind == .eagle }) {
             let result = try EaglePanelEngine.compose(sources: sources, options: options)
-            try validateExport(result.0, summary: result.1, options: options, kind: .eagle)
-            return (result.0, result.1, TextConstants.Common.tokenBrd)
+            try validateExport(result.data, summary: result.summary, options: options, kind: .eagle)
+            return (result.data, result.summary, TextConstants.Common.tokenBrd, result.scores)
         }
         let converted = try sources.map { source -> Data in
             if source.kind == .kicad { return source.data }
@@ -312,8 +428,8 @@ enum PanelComposer {
         }
         let result = try KiCadPanelEngine.compose(
             data: converted, options: options, baseIndex: sources.firstIndex(where: { $0.kind == .kicad }) ?? 0)
-        try validateExport(result.0, summary: result.1, options: options, kind: .kicad)
-        return (result.0, result.1, TextConstants.Common.tokenKicadPcb)
+        try validateExport(result.data, summary: result.summary, options: options, kind: .kicad)
+        return (result.data, result.summary, TextConstants.Common.tokenKicadPcb, result.scores)
     }
     /// EN: Reparse returned board data and compare reported dimensions with actual outline dimensions [mm].
     ///
