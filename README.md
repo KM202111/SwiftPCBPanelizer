@@ -9,7 +9,7 @@ The current code takes inspiration from SWITCHSCIENCE's Python script:
 
 That script is the basis for this app; projects such as `kitkit` were not consulted.
 
-Panelizing boards in both EAGLE and KiCad was cumbersome, so this app was created by ChatGPT.
+Panelizing boards in both EAGLE and KiCad was cumbersome, so this app was created by ChatGPT. Claude has also been used to fix the tests and tidy up the repository.
 
 ## License
 

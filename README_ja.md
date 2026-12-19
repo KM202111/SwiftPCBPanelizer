@@ -9,7 +9,7 @@ https://github.com/SWITCHSCIENCE/eagle-panelize
 
 これがベースになっていて、kitkit などは見ていません。
 
-EAGLEもKiCADも面付けしようとすると大変だったので、このアプリはChatGPTが作成しました。
+EAGLEもKiCADも面付けしようとすると大変だったので、このアプリはChatGPTが作成しました。テストの修正やリポジトリの整理にはClaudeも使っています。
 
 ## ライセンス
 
