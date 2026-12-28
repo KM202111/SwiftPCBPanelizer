@@ -36,7 +36,7 @@ struct SwiftPCBPanelizerApp: App {
     @NSApplicationDelegateAdaptor(PanelizerApplicationDelegate.self) private var applicationDelegate
     var body: some Scene {
         WindowGroup(TextConstants.App.applicationNameKey) {
-            PanelizerHomeView()
+            PanelizerRootView()
                 .frame(minWidth: 1080, minHeight: 760)
                 .interfaceTypography()
         }
@@ -101,25 +101,82 @@ private struct BoardDocument: Identifiable {
     let summary: PanelSummary
     let kind: BoardKind
     let shape: PanelBoardShape
+    var gerber: GerberBoard?
+}
+
+private enum WorkspaceMode: Hashable {
+    case boards
+    case gerber
+}
+
+/// EN: Files and settings of one tab. Each tab keeps its own. JA: 1つのタブのファイルと設定。タブごとに独立して保持する。
+/// DE: Dateien und Einstellungen eines Tabs. Jeder Tab behält seine eigenen.
+private struct PanelizerWorkspace {
+    var documents: [BoardDocument] = []
+    var options = PanelOptions()
+    var selection: UUID?
+}
+
+/// EN: Switch between the EAGLE/KiCad and Gerber tabs without mixing their files or settings.
+/// JA: EAGLE/KiCadとガーバーのタブを切り替える。ファイルと設定は混ざらない。
+/// DE: Zwischen EAGLE/KiCad und Gerber wechseln, ohne Dateien oder Einstellungen zu vermischen.
+private struct PanelizerRootView: View {
+    @State private var mode = WorkspaceMode.boards
+    @State private var boards = PanelizerWorkspace()
+    @State private var gerber = PanelizerWorkspace()
+    @State private var isBusy = false
+
+    var body: some View {
+        let workspace = mode == .boards ? $boards : $gerber
+        PanelizerHomeView(
+            mode: mode, documents: workspace.documents, options: workspace.options,
+            previewSelection: workspace.selection, isBusy: $isBusy
+        )
+        .id(mode)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker(TextConstants.Gerber.workspace(), selection: $mode) {
+                    Text(TextConstants.Gerber.boardsTab()).tag(WorkspaceMode.boards)
+                    Text(TextConstants.Gerber.gerberTab()).tag(WorkspaceMode.gerber)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .disabled(isBusy)
+            }
+        }
+    }
 }
 
 private extension BoardKind {
-    var color: Color { self == .eagle ? .orange : .teal }
+    var color: Color {
+        switch self {
+        case .eagle: return .orange
+        case .kicad: return .teal
+        case .gerber: return .green
+        }
+    }
 }
 
 private struct PanelizerHomeView: View {
     @Environment(\.interfaceTextScale) private var textScale
-    @State private var documents: [BoardDocument] = []
-    @State private var options = PanelOptions()
+    let mode: WorkspaceMode
+    @Binding var documents: [BoardDocument]
+    @Binding var options: PanelOptions
+    @Binding var previewSelection: UUID?
+    @Binding var isBusy: Bool
     @State private var showFilePicker = false
     @State private var isDropTargeted = false
     @State private var notice: String?
     @State private var isShowingNotice = false
     @State private var isProcessing = false
-    @State private var previewSelection: UUID?
     @State private var isGeneratingArtwork = false
     @State private var artworkStatus = TextConstants.Common.empty
 
+    private var isGerber: Bool { mode == .gerber }
+    private var selectedGerber: BoardDocument? {
+        documents.first { $0.id == previewSelection && $0.gerber != nil } ?? documents.first { $0.gerber != nil }
+    }
     private var isMixedPanel: Bool { documents.count > 1 }
     private var includesBothFormats: Bool {
         documents.contains { $0.kind == .eagle } && documents.contains { $0.kind == .kicad }
@@ -142,6 +199,9 @@ private struct PanelizerHomeView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         header
                         boardImportStrip
+                        if let document = selectedGerber, let board = document.gerber {
+                            gerberLayerSection(document, board: board)
+                        }
                         layoutSection
                         panelSection
                         previewSection
@@ -157,8 +217,11 @@ private struct PanelizerHomeView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { InterfaceTextSizeControl() }
         }
-        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.data, .xml], allowsMultipleSelection: true) {
-            result in
+        .onChange(of: isProcessing || isGeneratingArtwork) { _, busy in isBusy = busy }
+        .fileImporter(
+            isPresented: $showFilePicker, allowedContentTypes: isGerber ? [.data, .folder] : [.data, .xml],
+            allowsMultipleSelection: true
+        ) { result in
             if case .success(let urls) = result { importBoards(urls) }
             if case .failure(let error) = result { present(error.localizedDescription) }
         }
@@ -237,7 +300,7 @@ private struct PanelizerHomeView: View {
                         .subheadline
                     ).foregroundStyle(.secondary)
                     Text(
-                        L10n.text(
+                        isGerber ? TextConstants.Gerber.emptyHint() : L10n.text(
                             TextConstants.App.addKicadPcbOrBrdFilesEnglish,
                             TextConstants.App.addKicadPcbOrBrdFilesJapanese,
                             TextConstants.App.addKicadPcbOrBrdFilesGerman)
@@ -250,7 +313,8 @@ private struct PanelizerHomeView: View {
                     ForEach(documents) { document in
                         HStack(spacing: 10) {
                             Image(
-                                systemName: document.kind == .kicad
+                                systemName: document.kind == .gerber
+                                    ? TextConstants.Gerber.layersSymbol : document.kind == .kicad
                                     ? TextConstants.App.tokenCpu : TextConstants.App.tokenDocTextMagnifyingglass
                             )
                             .foregroundStyle(document.kind.color)
@@ -308,7 +372,7 @@ private struct PanelizerHomeView: View {
                 )
                 .interfaceFont(.hero, weight: .bold, design: .rounded)
                 Text(
-                    L10n.text(
+                    isGerber ? TextConstants.Gerber.subtitle() : L10n.text(
                         TextConstants.App.createPanelBoardsFromEAGLEAndKiCadDesignsEnglish,
                         TextConstants.App.createPanelBoardsFromEAGLEAndKiCadDesignsJapanese,
                         TextConstants.App.createPanelBoardsFromEAGLEAndKiCadDesignsGerman)
@@ -337,13 +401,13 @@ private struct PanelizerHomeView: View {
                 .frame(width: 46, height: 46).background(.indigo.opacity(0.09), in: RoundedRectangle(cornerRadius: 13))
             VStack(alignment: .leading, spacing: 3) {
                 Text(
-                    L10n.text(
+                    isGerber ? TextConstants.Gerber.importTitle() : L10n.text(
                         TextConstants.App.importBoardFilesEnglish, TextConstants.App.importBoardFilesJapanese,
                         TextConstants.App.importBoardFilesGerman)
                 ).interfaceFont(
                     .subheadline, weight: .semibold)
                 Text(
-                    L10n.text(
+                    isGerber ? TextConstants.Gerber.importHint() : L10n.text(
                         TextConstants.App.kicadKicadPcbEAGLEBrdMultipleFilesAndDragEnglish,
                         TextConstants.App.kicadKicadPcbEAGLEBrdMultipleFilesAndDragJapanese,
                         TextConstants.App.kicadKicadPcbEAGLEBrdMultipleFilesAndDragGerman)
@@ -812,61 +876,133 @@ private struct PanelizerHomeView: View {
                 PanelLayoutPreview(documents: documents, options: options, selection: previewSelection)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: 360)
-                Divider()
-                HStack(alignment: .center, spacing: 16) {
-                    if isGeneratingArtwork { ProgressView().controlSize(.small) }
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(
-                            L10n.text(
-                                TextConstants.Common.artworkPreviewEnglish, TextConstants.Common.artworkPreviewJapanese,
-                                TextConstants.Common.artworkPreviewGerman)
-                        ).interfaceFont(
-                            .subheadline, weight: .semibold)
-                        Text(
-                            isGeneratingArtwork
-                                ? artworkStatus
-                                : L10n.text(
-                                    TextConstants.App.viewCopperPadsSilkAndDrillHolesInAEnglish,
-                                    TextConstants.App.viewCopperPadsSilkAndDrillHolesInAJapanese,
-                                    TextConstants.App.viewCopperPadsSilkAndDrillHolesInAGerman)
-                        )
-                        .interfaceFont(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        Text(
-                            L10n.text(
-                                TextConstants.App.generatedOnRequestRequiresKiCadOrLaterEnglish,
-                                TextConstants.App.generatedOnRequestRequiresKiCadOrLaterJapanese,
-                                TextConstants.App.generatedOnRequestRequiresKiCadOrLaterGerman)
-                        )
-                        .interfaceFont(.caption2).foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                    Button {
-                        openArtworkPreview()
-                    } label: {
-                        Label(
-                            L10n.text(
-                                TextConstants.App.openArtworkPreviewEnglish,
-                                TextConstants.App.openArtworkPreviewJapanese, TextConstants.App.openArtworkPreviewGerman
-                            ),
-                            systemImage: TextConstants.App.tokenEye)
-                    }
-                    .buttonStyle(.bordered)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .help(
-                        L10n.text(
-                            TextConstants.App.generateANewPreviewUsingTheCurrentPanelSettingsEnglish,
-                            TextConstants.App.generateANewPreviewUsingTheCurrentPanelSettingsJapanese,
-                            TextConstants.App.generateANewPreviewUsingTheCurrentPanelSettingsGerman)
-                    )
-                    .disabled(documents.isEmpty || previewLayout == nil || isProcessing || isGeneratingArtwork)
+                if !isGerber {
+                    Divider()
+                    artworkStrip
                 }
-                .padding(18)
             }
             .background(.background, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.07), lineWidth: 1))
         }
+    }
+
+    private var artworkStrip: some View {
+        HStack(alignment: .center, spacing: 16) {
+            if isGeneratingArtwork { ProgressView().controlSize(.small) }
+            VStack(alignment: .leading, spacing: 5) {
+                Text(
+                    L10n.text(
+                        TextConstants.Common.artworkPreviewEnglish, TextConstants.Common.artworkPreviewJapanese,
+                        TextConstants.Common.artworkPreviewGerman)
+                ).interfaceFont(
+                    .subheadline, weight: .semibold)
+                Text(
+                    isGeneratingArtwork
+                        ? artworkStatus
+                        : L10n.text(
+                            TextConstants.App.viewCopperPadsSilkAndDrillHolesInAEnglish,
+                            TextConstants.App.viewCopperPadsSilkAndDrillHolesInAJapanese,
+                            TextConstants.App.viewCopperPadsSilkAndDrillHolesInAGerman)
+                )
+                .interfaceFont(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    L10n.text(
+                        TextConstants.App.generatedOnRequestRequiresKiCadOrLaterEnglish,
+                        TextConstants.App.generatedOnRequestRequiresKiCadOrLaterJapanese,
+                        TextConstants.App.generatedOnRequestRequiresKiCadOrLaterGerman)
+                )
+                .interfaceFont(.caption2).foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button {
+                openArtworkPreview()
+            } label: {
+                Label(
+                    L10n.text(
+                        TextConstants.App.openArtworkPreviewEnglish,
+                        TextConstants.App.openArtworkPreviewJapanese, TextConstants.App.openArtworkPreviewGerman
+                    ),
+                    systemImage: TextConstants.App.tokenEye)
+            }
+            .buttonStyle(.bordered)
+            .fixedSize(horizontal: true, vertical: false)
+            .help(
+                L10n.text(
+                    TextConstants.App.generateANewPreviewUsingTheCurrentPanelSettingsEnglish,
+                    TextConstants.App.generateANewPreviewUsingTheCurrentPanelSettingsJapanese,
+                    TextConstants.App.generateANewPreviewUsingTheCurrentPanelSettingsGerman)
+            )
+            .disabled(documents.isEmpty || previewLayout == nil || isProcessing || isGeneratingArtwork)
+        }
+        .padding(18)
+    }
+
+    /// EN: Show how each Gerber/drill file is used and what to check. JA: 各ファイルの用途と確認事項を表示する。
+    /// DE: Verwendung jeder Gerber-/Bohrdatei und Prüfhinweise anzeigen.
+    private func gerberLayerSection(_ document: BoardDocument, board: GerberBoard) -> some View {
+        routingCard(
+            title: TextConstants.Gerber.layersTitle(), subtitle: TextConstants.Gerber.layersHint(board.name),
+            symbol: TextConstants.Gerber.layersSymbol
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(board.warnings, id: \.self) { warning in
+                    Label(warning, systemImage: TextConstants.Gerber.warningSymbol)
+                        .interfaceFont(.caption).foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                LazyVGrid(columns: pairedSettingsColumns, alignment: .leading, spacing: 10) {
+                    ForEach(board.files) { file in gerberLayerRow(file, document: document, board: board) }
+                }
+            }
+        }
+    }
+
+    private func gerberLayerRow(_ file: GerberFile, document: BoardDocument, board: GerberBoard) -> some View {
+        let innerCount = board.files.filter { $0.role.isCopper }.count
+        let choices = file.isDrill ? GerberLayerRole.drillChoices : GerberLayerRole.choices(innerCount: innerCount)
+        return HStack(spacing: 10) {
+            Text(file.name).interfaceFont(.caption).lineLimit(1).truncationMode(.head)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(file.name)
+            if case .unreadable(let reason) = file.content {
+                Text(TextConstants.Gerber.unreadable(reason)).interfaceFont(.caption2).foregroundStyle(.orange)
+                    .lineLimit(2).frame(width: 140 * textScale, alignment: .leading)
+            } else {
+                Picker(
+                    file.name,
+                    selection: Binding(
+                        get: { file.role }, set: { assign($0, to: file.id, in: document, board: board) })
+                ) {
+                    ForEach(choices, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().frame(width: 140 * textScale)
+            }
+        }
+    }
+
+    /// EN: Rebuild the board with a new layer role; keep the old one if the outline becomes invalid.
+    /// JA: レイヤーの役割を変えて基板を作り直す。外形が無効になる場合は元のままにする。
+    /// DE: Platine mit neuer Lagenrolle neu aufbauen; bei ungültiger Kontur die bisherige behalten.
+    private func assign(_ role: GerberLayerRole, to file: Int, in document: BoardDocument, board: GerberBoard) {
+        guard let index = documents.firstIndex(where: { $0.id == document.id }) else { return }
+        do {
+            let updated = gerberDocument(url: document.url, board: try board.assigning(role, to: file))
+            documents[index] = updated
+            previewSelection = updated.id
+        } catch { present(error.localizedDescription) }
+    }
+
+    private func gerberDocument(url: URL, board: GerberBoard) -> BoardDocument {
+        let b = board.shape.bounds
+        return BoardDocument(
+            url: url, data: Data(),
+            summary: PanelSummary(
+                boardWidthMM: b.maxX - b.minX, boardHeightMM: b.maxY - b.minY, panelWidthMM: b.maxX - b.minX,
+                panelHeightMM: b.maxY - b.minY, columns: 1, rows: 1,
+                dimensionLineWidthMM: options.dimensionLineWidthMM),
+            kind: .gerber, shape: board.shape, gerber: board)
     }
 
     private var exportFooter: some View {
@@ -911,6 +1047,13 @@ private struct PanelizerHomeView: View {
                 }
                 .buttonStyle(.borderedProminent).tint(.indigo)
                 .disabled(documents.isEmpty || isProcessing || isGeneratingArtwork || previewLayout == nil)
+            }
+            if isGerber {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(TextConstants.Gerber.panelNote())
+                    if options.useVScore { Text(TextConstants.Gerber.vScoreNote()) }
+                }
+                .interfaceFont(.caption).foregroundStyle(.secondary)
             }
             if includesBothFormats {
                 Label(
@@ -1027,7 +1170,18 @@ private struct PanelizerHomeView: View {
     private func importBoards(_ urls: [URL]) {
         var imported: [BoardDocument] = [], failures: [String] = []
         var known = Set(documents.map { $0.url.standardizedFileURL })
-        for url in urls {
+        if isGerber {
+            for group in GerberInput.groups(urls) where known.insert(group.url.standardizedFileURL).inserted {
+                do {
+                    imported.append(gerberDocument(url: group.url, board: try group.load()))
+                } catch {
+                    known.remove(group.url.standardizedFileURL)
+                    failures.append(
+                        TextConstants.App.failureSummaryTemplate(group.url.lastPathComponent, error.localizedDescription))
+                }
+            }
+        }
+        for url in isGerber ? [] : urls {
             guard let kind = boardKind(for: url), !known.contains(url.standardizedFileURL) else { continue }
             let hasAccess = url.startAccessingSecurityScopedResource()
             defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
@@ -1048,6 +1202,10 @@ private struct PanelizerHomeView: View {
         }
         documents.append(contentsOf: imported)
         previewSelection = imported.first?.id ?? documents.first?.id
+        // EN: The Gerber tab shows results in the list and layer card, so only failures need an alert.
+        // JA: ガーバー画面は一覧とレイヤー欄に結果が出るため、失敗した時だけ通知する。
+        // DE: Der Gerber-Tab zeigt Ergebnisse direkt an; nur Fehler benötigen einen Hinweis.
+        if isGerber && failures.isEmpty && !imported.isEmpty { return }
         if imported.isEmpty && failures.isEmpty {
             present(
                 L10n.text(
@@ -1079,7 +1237,7 @@ private struct PanelizerHomeView: View {
     private func exportPanels() {
         guard let first = documents.first else { return }
         let outputExtension =
-            documents.contains { $0.kind == .kicad }
+            isGerber ? TextConstants.Gerber.tokenZip : documents.contains { $0.kind == .kicad }
             ? TextConstants.Common.tokenKicadPcb : TextConstants.Common.tokenBrd
         let chooser = NSSavePanel()
         chooser.title = L10n.text(
@@ -1108,12 +1266,21 @@ private struct PanelizerHomeView: View {
         let hasAccess = destination.startAccessingSecurityScopedResource()
         isProcessing = true
         let sources = documents.map { PanelSource(name: $0.url.lastPathComponent, data: $0.data, kind: $0.kind) }
+        let gerberBoards = documents.compactMap(\.gerber), isGerber = isGerber
+        let panelName =
+            isMixedPanel
+            ? TextConstants.Gerber.mixedPanelNameTemplate(documents.count)
+            : TextConstants.Gerber.panelNameTemplate(first.gerber?.name ?? stem, options.columns, options.rows)
         let currentOptions = options.forSourceCount(sources.count)
         DispatchQueue.global(qos: .userInitiated).async {
             defer { if hasAccess { destination.stopAccessingSecurityScopedResource() } }
             do {
-                let result = try PanelComposer.compose(sources: sources, options: currentOptions)
-                try result.data.write(to: destination, options: .atomic)
+                let output =
+                    try isGerber
+                    ? ZipArchive.write(
+                        GerberPanelEngine.compose(boards: gerberBoards, options: currentOptions, name: panelName).entries)
+                    : PanelComposer.compose(sources: sources, options: currentOptions).data
+                try output.write(to: destination, options: .atomic)
                 DispatchQueue.main.async {
                     isProcessing = false
                     present(
@@ -1353,7 +1520,7 @@ private struct PanelLayoutPreview: View {
                     }
                     let layout = try PanelCompositionLayout(bounds: shapes.map(\.bounds), options: configuration)
                     var routingOptions = configuration
-                    let flip = boards.allSatisfy { $0.kind == .eagle }
+                    let flip = boards.allSatisfy { $0.kind != .kicad }
                     if flip {
                         routingOptions.tabsTop = configuration.tabsBottom;
                         routingOptions.tabsBottom = configuration.tabsTop

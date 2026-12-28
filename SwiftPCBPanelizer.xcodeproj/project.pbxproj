@@ -16,6 +16,9 @@
 		B1000000000000000000001E /* PanelArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001D /* PanelArtwork.swift */; };
 		B10000000000000000000020 /* InterfaceTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001F /* InterfaceTypography.swift */; };
 		B10000000000000000000022 /* TextConstants.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* TextConstants.swift */; };
+		B10000000000000000000024 /* ZipArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000023 /* ZipArchive.swift */; };
+		B10000000000000000000026 /* GerberFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* GerberFormat.swift */; };
+		B10000000000000000000028 /* GerberPanelEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* GerberPanelEngine.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -29,6 +32,9 @@
 		B1000000000000000000001D /* PanelArtwork.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelArtwork.swift; sourceTree = "<group>"; };
 		B1000000000000000000001F /* InterfaceTypography.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceTypography.swift; sourceTree = "<group>"; };
 		B10000000000000000000021 /* TextConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextConstants.swift; sourceTree = "<group>"; };
+		B10000000000000000000023 /* ZipArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipArchive.swift; sourceTree = "<group>"; };
+		B10000000000000000000025 /* GerberFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GerberFormat.swift; sourceTree = "<group>"; };
+		B10000000000000000000027 /* GerberPanelEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GerberPanelEngine.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -69,6 +75,9 @@
 				B1000000000000000000001B /* PanelComposition.swift */,
 				B1000000000000000000001D /* PanelArtwork.swift */,
 				B1000000000000000000001F /* InterfaceTypography.swift */,
+				B10000000000000000000023 /* ZipArchive.swift */,
+				B10000000000000000000025 /* GerberFormat.swift */,
+				B10000000000000000000027 /* GerberPanelEngine.swift */,
 				B10000000000000000000021 /* TextConstants.swift */,
 			);
 			path = Sources/SwiftPCBPanelizer;
@@ -151,6 +160,9 @@
 				B1000000000000000000001C /* PanelComposition.swift in Sources */,
 				B1000000000000000000001E /* PanelArtwork.swift in Sources */,
 				B10000000000000000000020 /* InterfaceTypography.swift in Sources */,
+				B10000000000000000000024 /* ZipArchive.swift in Sources */,
+				B10000000000000000000026 /* GerberFormat.swift in Sources */,
+				B10000000000000000000028 /* GerberPanelEngine.swift in Sources */,
 				B10000000000000000000022 /* TextConstants.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

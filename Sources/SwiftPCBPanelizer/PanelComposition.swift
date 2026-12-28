@@ -33,7 +33,15 @@ import Darwin
 enum BoardKind {
     case eagle
     case kicad
-    var title: String { self == .eagle ? TextConstants.Composition.tokenEAGLE : TextConstants.Composition.tokenKiCad }
+    /// EN: Handled only by GerberPanelEngine. JA: GerberPanelEngineだけで処理する。DE: Nur in GerberPanelEngine verarbeitet.
+    case gerber
+    var title: String {
+        switch self {
+        case .eagle: return TextConstants.Composition.tokenEAGLE
+        case .kicad: return TextConstants.Composition.tokenKiCad
+        case .gerber: return TextConstants.Gerber.gerberTab()
+        }
+    }
 }
 
 struct PanelSource {
@@ -410,7 +418,9 @@ enum PanelComposer {
         data: Data, summary: PanelSummary, fileExtension: String, scores: [RouteSegment]
     ) {
         let options = options.forSourceCount(sources.count)
-        guard !sources.isEmpty && sources.count <= PanelLimits.maxBoardPositions else {
+        guard !sources.isEmpty && sources.count <= PanelLimits.maxBoardPositions,
+            !sources.contains(where: { $0.kind == .gerber })
+        else {
             throw RoutingError.invalid(
                 L10n.text(
                     TextConstants.Composition.addABoardFileFirstEnglish,

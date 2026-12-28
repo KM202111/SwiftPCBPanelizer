@@ -101,6 +101,29 @@ struct LocalizedIntegerTemplate {
     }
 }
 
+/// EN: One message in all supported languages, with optional %@ values, resolved by the OS language when called.
+/// JA: 対応する全言語をまとめた文。%@の値を差し込め、呼び出し時にOSの言語で選択する。
+/// DE: Eine Meldung in allen unterstützten Sprachen mit optionalen %@-Werten; die Sprache wird beim Aufruf gewählt.
+struct LocalizedText {
+    let english: String
+    let japanese: String
+    let german: String
+
+    init(_ english: String, _ japanese: String, _ german: String) {
+        self.english = english
+        self.japanese = japanese
+        self.german = german
+    }
+
+    func callAsFunction(_ values: Any...) -> String {
+        var result = String()
+        let fragments = L10n.text(english, japanese, german).components(separatedBy: TextConstants.interpolationMarker)
+        precondition(values.count + 1 == fragments.count)
+        for (index, value) in values.enumerated() { result += fragments[index] + "\(value)" }
+        return result + fragments[values.count]
+    }
+}
+
 /// EN: Application string and character literals. Keep protocol tokens exact and language variants together.
 ///     %@ belongs only to TextTemplate/LocalizedIntegerTemplate; existing printf formats retain their original API.
 /// JA: アプリの文字列・文字リテラルの定数。形式の識別子は厳密に保持し、多言語の表現をまとめる。
@@ -1416,5 +1439,216 @@ enum TextConstants {
         static let mouseBitesGerman = "Sollbruchbohrungen"
         static let boardIndexCaptionTemplate = TextTemplate("%@ · ")
         static let ellipsis = "…"
+    }
+
+    /// EN: Gerber workspace display text and errors. JA: ガーバー画面の表示文とエラー。
+    /// DE: Anzeigetexte und Fehlermeldungen des Gerber-Arbeitsbereichs.
+    enum Gerber {
+        static let damagedZip = LocalizedText(
+            "The ZIP file is damaged or incomplete.",
+            "ZIPファイルが壊れているか、途中で切れています。",
+            "Die ZIP-Datei ist beschädigt oder unvollständig.")
+        static let unsupportedZip = LocalizedText(
+            "This ZIP file is encrypted, too large, or uses an unsupported format. Extract it and add the folder instead.",
+            "このZIPファイルは暗号化されているか、大きすぎるか、未対応の形式です。展開したフォルダを追加してください。",
+            "Diese ZIP-Datei ist verschlüsselt, zu groß oder hat ein nicht unterstütztes Format. Bitte entpacken und den Ordner hinzufügen.")
+        static let unsupportedCommand = LocalizedText(
+            "Unsupported or invalid command: %@",
+            "未対応または不正な命令です: %@",
+            "Nicht unterstützter oder ungültiger Befehl: %@")
+        static let truncatedFile = LocalizedText(
+            "The Gerber file ends before its end-of-file command (M02).",
+            "ガーバーファイルが終端（M02）の前で途切れています。",
+            "Die Gerber-Datei endet vor dem Dateiende-Befehl (M02).")
+        static let missingUnits = LocalizedText(
+            "The units (mm or inch) are missing or contradictory.",
+            "単位（mm・inch）の指定がないか、矛盾しています。",
+            "Die Einheit (mm oder Zoll) fehlt oder ist widersprüchlich.")
+        static let undefinedAperture = LocalizedText(
+            "An aperture is used before it is defined: %@",
+            "未定義のアパーチャを使用しています: %@",
+            "Eine Blende wird vor ihrer Definition verwendet: %@")
+        static let undefinedTool = LocalizedText(
+            "A drill tool is used before it is defined.",
+            "未定義のドリル工具を使用しています。",
+            "Ein Bohrwerkzeug wird vor seiner Definition verwendet.")
+        static let tooComplex = LocalizedText(
+            "The data contains too many shapes to process.",
+            "図形の数が多すぎて処理できません。",
+            "Die Daten enthalten zu viele Formen.")
+        static let tooLarge = LocalizedText(
+            "The panel is too large for Gerber output.",
+            "パネルが大きすぎてガーバーに出力できません。",
+            "Der Nutzen ist zu groß für die Gerber-Ausgabe.")
+        static let gerberDrill = LocalizedText(
+            "%@ is a drill file in Gerber format. Export the drill data in Excellon format.",
+            "%@ はガーバー形式のドリルデータです。Excellon形式で書き出してください。",
+            "%@ ist eine Bohrdatei im Gerber-Format. Bitte im Excellon-Format exportieren.")
+        static let fileFailure = LocalizedText(
+            "%@: %@",
+            "%@: %@",
+            "%@: %@")
+        static let noGerberFiles = LocalizedText(
+            "No Gerber files were found.",
+            "ガーバーファイルが見つかりません。",
+            "Es wurden keine Gerber-Dateien gefunden.")
+        static let noOutline = LocalizedText(
+            "No closed board outline was found. Include the outline layer (for example .gko or .gm1).",
+            "閉じた基板外形が見つかりません。外形レイヤー（.gko や .gm1 など）を含めてください。",
+            "Keine geschlossene Platinenkontur gefunden. Die Konturlage (z. B. .gko oder .gm1) muss enthalten sein.")
+        static let copperMismatch = LocalizedText(
+            "“%@” and “%@” have different copper layers and cannot share a panel.",
+            "「%@」と「%@」は銅箔レイヤーの構成が違うため、同じパネルにできません。",
+            "„%@“ und „%@“ haben unterschiedliche Kupferlagen und können nicht in einen Nutzen.")
+        static let maskMismatch = LocalizedText(
+            "“%@” and “%@” have different solder mask layers and cannot share a panel.",
+            "「%@」と「%@」はレジストレイヤーの構成が違うため、同じパネルにできません。",
+            "„%@“ und „%@“ haben unterschiedliche Lötstopplagen und können nicht in einen Nutzen.")
+        static let verificationFailed = LocalizedText(
+            "The generated Gerber files did not match the source boards, so nothing was saved.",
+            "生成したガーバーが元の基板と一致しなかったため、保存を中止しました。",
+            "Die erzeugten Gerber-Dateien stimmten nicht mit den Quellplatinen überein; es wurde nichts gespeichert.")
+        static let copperTop = LocalizedText(
+            "Copper, top",
+            "銅箔 表",
+            "Kupfer oben")
+        static let copperInner = LocalizedText(
+            "Copper, inner %@",
+            "銅箔 内層%@",
+            "Kupfer innen %@")
+        static let copperBottom = LocalizedText(
+            "Copper, bottom",
+            "銅箔 裏",
+            "Kupfer unten")
+        static let maskTop = LocalizedText(
+            "Solder mask, top",
+            "レジスト 表",
+            "Lötstopp oben")
+        static let maskBottom = LocalizedText(
+            "Solder mask, bottom",
+            "レジスト 裏",
+            "Lötstopp unten")
+        static let pasteTop = LocalizedText(
+            "Solder paste, top",
+            "メタルマスク 表",
+            "Lotpaste oben")
+        static let pasteBottom = LocalizedText(
+            "Solder paste, bottom",
+            "メタルマスク 裏",
+            "Lotpaste unten")
+        static let silkTop = LocalizedText(
+            "Silkscreen, top",
+            "シルク 表",
+            "Bestückungsdruck oben")
+        static let silkBottom = LocalizedText(
+            "Silkscreen, bottom",
+            "シルク 裏",
+            "Bestückungsdruck unten")
+        static let outline = LocalizedText(
+            "Board outline",
+            "基板外形",
+            "Platinenkontur")
+        static let drill = LocalizedText(
+            "Drill",
+            "ドリル",
+            "Bohrungen")
+        static let drillPlated = LocalizedText(
+            "Drill, plated",
+            "ドリル メッキあり",
+            "Bohrungen, metallisiert")
+        static let drillNonPlated = LocalizedText(
+            "Drill, non-plated",
+            "ドリル メッキなし",
+            "Bohrungen, nicht metallisiert")
+        static let drillMixed = LocalizedText(
+            "Drill, plated + non-plated",
+            "ドリル 混在・不明",
+            "Bohrungen, gemischt")
+        static let ignored = LocalizedText(
+            "Not used",
+            "使わない",
+            "Nicht verwendet")
+        static let guessedOutline = LocalizedText(
+            "The outline was guessed from %@. Check it.",
+            "外形は %@ から推定しました。確認してください。",
+            "Die Kontur wurde aus %@ abgeleitet. Bitte prüfen.")
+        static let missingLayer = LocalizedText(
+            "Missing: %@",
+            "見つからないレイヤー: %@",
+            "Fehlt: %@")
+        static let implicitDrill = LocalizedText(
+            "%@ does not state its number format, so hole positions were estimated. Check them in a Gerber viewer.",
+            "%@ に座標の桁数の指定がないため、穴の位置を推定しました。ガーバービューアで確認してください。",
+            "%@ gibt kein Zahlenformat an; die Bohrpositionen wurden geschätzt. Bitte im Gerber-Viewer prüfen.")
+        static let drillOutside = LocalizedText(
+            "%@ has holes outside the board. Its number format may have been misread.",
+            "%@ に基板の外側の穴があります。座標の桁数を読み違えている可能性があります。",
+            "%@ enthält Bohrungen außerhalb der Platine. Möglicherweise wurde das Zahlenformat falsch gelesen.")
+        static let drillMisaligned = LocalizedText(
+            "Most holes in %@ do not line up with copper pads. Check them in a Gerber viewer.",
+            "%@ の穴の多くが銅箔パッドの中心と一致しません。ガーバービューアで確認してください。",
+            "Die meisten Bohrungen in %@ liegen nicht auf Kupferpads. Bitte im Gerber-Viewer prüfen.")
+        static let drawingOutside = LocalizedText(
+            "%@ has drawings outside the board outline. They may overlap the frame or neighboring boards.",
+            "%@ に基板外形からはみ出した描画があります。外枠や隣の基板に重なる可能性があります。",
+            "%@ enthält Zeichnungen außerhalb der Kontur. Sie können Rahmen oder Nachbarplatinen überlappen.")
+        static let unusedFile = LocalizedText(
+            "%@ is not included in the panel.",
+            "%@ はパネルに含まれません。",
+            "%@ ist nicht im Nutzen enthalten.")
+        static let boardsTab = LocalizedText(
+            "EAGLE / KiCad",
+            "EAGLE / KiCad",
+            "EAGLE / KiCad")
+        static let gerberTab = LocalizedText(
+            "Gerber",
+            "ガーバー",
+            "Gerber")
+        static let workspace = LocalizedText(
+            "Input type",
+            "入力の種類",
+            "Eingabetyp")
+        static let emptyHint = LocalizedText(
+            "Add ZIP files or folders\ncontaining Gerber data",
+            "ガーバーのZIPまたは\nフォルダを追加",
+            "ZIP-Dateien oder Ordner\nmit Gerber-Daten hinzufügen")
+        static let subtitle = LocalizedText(
+            "Panelize Gerber and drill data directly",
+            "ガーバーとドリルのデータをそのまま面付けします",
+            "Gerber- und Bohrdaten direkt als Nutzen anordnen")
+        static let importTitle = LocalizedText(
+            "Import Gerber data",
+            "ガーバーを読み込む",
+            "Gerber-Daten importieren")
+        static let importHint = LocalizedText(
+            "ZIP or folder per board · Multiple boards and drag & drop supported",
+            "1枚の基板につきZIPまたはフォルダ1つ・複数選択とドラッグ＆ドロップ対応",
+            "Eine ZIP-Datei oder ein Ordner pro Platine · Mehrfachauswahl und Drag & Drop")
+        static let layersTitle = LocalizedText(
+            "Layers",
+            "レイヤーの割り当て",
+            "Lagenzuordnung")
+        static let layersHint = LocalizedText(
+            "Detected for %@. Change any that are wrong.",
+            "%@ の判別結果です。違うものは変更できます。",
+            "Erkannt für %@. Falsche Zuordnungen bitte ändern.")
+        static let unreadable = LocalizedText(
+            "Cannot be read: %@",
+            "読み込めません: %@",
+            "Nicht lesbar: %@")
+        static let panelNote = LocalizedText(
+            "Exports one ZIP. Before ordering, check it in a Gerber viewer.",
+            "1つのZIPに書き出します。発注前にガーバービューアで確認してください。",
+            "Exportiert eine ZIP-Datei. Vor der Bestellung im Gerber-Viewer prüfen.")
+        static let vScoreNote = LocalizedText(
+            "V-score lines are written to a separate -VCUT.gbr file. Tell the manufacturer about it.",
+            "Vカット線は別ファイル（-VCUT.gbr）に出力します。発注時に製造先へ伝えてください。",
+            "V-Ritzlinien stehen in einer eigenen Datei (-VCUT.gbr). Bitte dem Hersteller mitteilen.")
+        static let tokenGerber = "gerber"
+        static let tokenZip = "zip"
+        static let panelNameTemplate = TextTemplate("%@_panel_%@x%@")
+        static let mixedPanelNameTemplate = TextTemplate("Gerber_panel_%@_boards")
+        static let layersSymbol = "square.3.layers.3d"
+        static let warningSymbol = "exclamationmark.triangle.fill"
     }
 }

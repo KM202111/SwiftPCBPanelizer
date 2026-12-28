@@ -37,6 +37,10 @@ struct ParserRegression {
             try verifyVScore()
             return
         }
+        if let index = CommandLine.arguments.firstIndex(of: "--gerber") {
+            try exportGerberSample(Array(CommandLine.arguments.dropFirst(index + 1)))
+            return
+        }
         if CommandLine.arguments.contains("--expect-en") {
             precondition(L10n.text("English", "日本語", "Deutsch") == "English")
         }
@@ -48,6 +52,7 @@ struct ParserRegression {
         }
         try verifyInputValidation()
         try verifyVScore()
+        try verifyGerber()
         try verifySafetyFixes()
         try verifyContracts()
         try verifyMultilayerPanels()
@@ -159,6 +164,206 @@ struct ParserRegression {
         print(
             "PASS: EAGLE XML siblings, component references, KiCad root, layout, local coordinates and output re-reading"
         )
+    }
+
+    /// EN: `--gerber <zip> <output.zip> [vscore]`: panelize a real board 2 x 2 for an external Gerber viewer.
+    /// JA: 実際の基板を2×2で面付けし、外部のガーバービューアで確認できるようにする。
+    /// DE: Eine echte Platine 2 x 2 anordnen, um sie in einem externen Gerber-Viewer zu prüfen.
+    static func exportGerberSample(_ arguments: [String]) throws {
+        let input = URL(fileURLWithPath: arguments[0])
+        let board = try GerberInput.groups([input])[0].load()
+        for file in board.files { print(file.name, "->", file.role) }
+        board.warnings.forEach { print("WARNING:", $0) }
+        var options = PanelOptions()
+        options.useVScore = arguments.contains("vscore")
+        let panel = try GerberPanelEngine.compose(boards: [board], options: options, name: "panel")
+        try ZipArchive.write(panel.entries).write(to: URL(fileURLWithPath: arguments[1]))
+        print("PASS: Gerber sample panel", panel.summary.panelWidthMM, "x", panel.summary.panelHeightMM, "mm")
+    }
+
+    static func verifyGerber() throws {
+        // EN: Non-autoclosure variant for throwing expressions. JA: throwする式を渡せる確認関数。
+        // DE: Prüfung für werfende Ausdrücke.
+        func expect(_ condition: Bool, line: UInt = #line) { precondition(condition, "Gerber check failed", line: line) }
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-6 }
+        func rejects(_ operation: () throws -> Void) -> Bool {
+            do { try operation(); return false } catch { return true }
+        }
+
+        // EN: Inches, macro arithmetic, modal coordinates, trailing-zero omission and single-quadrant arcs.
+        // JA: インチ、マクロの計算、座標の省略、末尾ゼロ省略、単一象限の円弧。
+        // DE: Zoll, Makroarithmetik, modale Koordinaten, weggelassene Endnullen und Einquadrantenbögen.
+        let inch = try GerberParser.parse(Data("""
+            G04 #@! TF.FileFunction,Copper,L1,Top*
+            %FSLAX24Y24*%
+            %MOIN*%
+            %AMBOX*
+            0 comment*
+            $3=$1x2-(1+$2)/2*
+            21,1,$1,$3,0,0,45*%
+            %ADD10C,0.01*%
+            %ADD11BOX,1.5X0.5*%
+            G54D10*
+            G01X10000Y0D02*
+            G74*
+            G03X0Y10000I10000J0D01*
+            G01Y20000D01*
+            X5000*
+            D11*
+            Y0D03*
+            M02*
+            """.utf8))
+        precondition(inch.fileFunction == "Copper,L1,Top")
+        precondition(inch.apertures[0] == .standard("C", [0.01 * 25.4]))
+        guard case .macro(let primitives) = inch.apertures[1] else { preconditionFailure() }
+        precondition(near(primitives[0][2], 38.1) && near(primitives[0][3], 2.25 * 25.4) && primitives[0][6] == 45)
+        guard case .arc(let end, let center, let clockwise) = inch.operations[2] else { preconditionFailure() }
+        precondition(near(end.y, 25.4) && near(center.x, 0) && near(center.y, 0) && !clockwise)
+        guard case .line(let modal) = inch.operations[4], case .flash(let flash) = inch.operations.last! else {
+            preconditionFailure()
+        }
+        precondition(near(modal.x, 12.7) && near(modal.y, 50.8) && near(flash.x, 12.7) && near(flash.y, 0))
+        let trailing = try GerberParser.parse(
+            Data("%FSTAX23Y23*%%MOMM*%%ADD10C,1*%D10*X01Y-015D03*M02*".utf8))
+        precondition(near(trailing.flashes[0].x, 1))
+        precondition(near(trailing.flashes[0].y, -1.5))
+        for bad in [
+            "%FSLAX23Y23*%%MOMM*%%ADD10C,1*%D10*X0Y0D03*", "%FSLAX23Y23*%%MOMM*%D10*X0Y0D03*M02*",
+            "%FSLAX23Y23*%%ADD10C,1*%D10*M02*", "%FSLAX23Y23*%%MOMM*%%IPNEG*%M02*",
+        ] {
+            precondition(rejects { _ = try GerberParser.parse(Data(bad.utf8)) }, "Must reject: " + bad)
+        }
+
+        // EN: A writer round trip keeps geometry and converts units. JA: 書き出して読み直しても形状が変わらない。
+        // DE: Schreiben und erneutes Lesen erhält die Geometrie.
+        var writer = GerberWriter()
+        writer.append(inch, offset: RoutePoint(x: 1, y: 2))
+        writer.append(trailing, offset: RoutePoint(x: 100, y: 0))
+        let again = try GerberParser.parse(writer.file(function: "Copper,L1,Top", polarity: "Positive"))
+        precondition(again.apertures.count == 3 && again.flashes.count == 2)
+        precondition(near(again.flashes[0].x, 13.7) && near(again.flashes[0].y, 2) && near(again.flashes[1].x, 101))
+        precondition(again.operations.contains {
+            if case .arc(let p, let c, false) = $0 { return near(p.y, 27.4) && near(c.x, 1) && near(c.y, 2) }
+            return false
+        })
+
+        // EN: Drill number formats. JA: ドリルの数値形式。DE: Zahlenformate der Bohrdaten.
+        func drill(_ text: String) throws -> DrillLayer { try ExcellonParser.parse(Data(text.utf8)) }
+        let eagle = try drill("M48\nMETRIC,TZ,000.0000\nT1C0.35\n%\nG90\nM71\nT1\nX13970Y90424\nY5\nM30")
+        precondition(near(eagle.features[0].start.x, 1.397) && near(eagle.features[1].start.x, 1.397))
+        precondition(near(eagle.features[1].start.y, 0.0005) && eagle.hasExplicitFormat)
+        let leading = try drill("M48\nINCH,LZ,00.0000\nT1C0.01\n%\nT1\nX01Y0025\nM30")
+        precondition(near(leading.features[0].start.x, 25.4) && near(leading.features[0].start.y, 6.35))
+        let altium = try drill(
+            "M48\n;FILE_FORMAT=4:4\nMETRIC,LZ\n;TYPE=NON_PLATED\nT1F00S00C0.5\n%\nT01\nX00125Y-0012\nM30")
+        precondition(near(altium.features[0].start.x, 12.5) && near(altium.features[0].start.y, -12))
+        precondition(altium.plating == .nonPlated)
+        let slots = try drill(
+            "M48\nMETRIC\nT1C1.0\n%\nG90\nG05\nT1\nX1.0Y2.0G85X3.0Y2.0\nG00X5.0Y5.0\nM15\nG01X6.0Y5.0\nM16\nG05\nX7.0\nM30")
+        precondition(slots.features.count == 3 && slots.features[0].end == RoutePoint(x: 3, y: 2))
+        precondition(slots.features[1].end == RoutePoint(x: 6, y: 5) && slots.features[2].end == nil)
+        try expect(!(drill("M48\nMETRIC,TZ\nT1C1\n%\nT1\nX1000Y1000\nM30")).hasExplicitFormat)
+        precondition(rejects { _ = try drill("M48\nMETRIC\nT1C1\n%\nT2\nX1.0Y1.0\nM30") })
+        precondition(rejects { _ = try drill("M48\nMETRIC\nT1C1\n%\nT1\nG02X1.0Y1.0A1.0\nM30") })
+
+        // EN: ZIP round trip and damage detection. JA: ZIPの往復と破損検出。DE: ZIP-Umlauf und Schadenserkennung.
+        let payload = [
+            ZipEntry(name: "表.txt", data: Data(repeating: 65, count: 10_000)), ZipEntry(name: "b", data: Data([1, 2])),
+        ]
+        var archive = try ZipArchive.write(payload)
+        let restored = try ZipArchive.read(archive)
+        precondition(restored.map(\.name) == ["表.txt", "b"] && restored.map(\.data) == payload.map(\.data))
+        archive[45] ^= 0xFF
+        precondition(rejects { _ = try ZipArchive.read(archive) })
+        precondition(rejects { _ = try ZipArchive.read(archive.prefix(60)) })
+
+        // EN: Panels. The second board is offset, taller and uses inches with the same D-codes.
+        // JA: 面付け。2枚目は原点と高さが違い、同じDコードをインチで使う。
+        // DE: Nutzen. Die zweite Platine ist verschoben, höher und nutzt dieselben D-Codes in Zoll.
+        func board(_ name: String, x: Int, height: Int, inches: Bool, inner: Bool = false) throws -> GerberBoard {
+            let unit = inches ? "%MOIN*%" : "%MOMM*%"
+            func n(_ mm: Int) -> String { String(Int((Double(mm) / (inches ? 25.4 : 1) * 1e6).rounded())) }
+            func file(_ body: String) -> Data {
+                Data(("%FSLAX36Y36*%" + unit + "%ADD10C,0.1*%D10*" + body + "M02*").utf8)
+            }
+            let pad = "X\(n(x + 5))Y\(n(5))D03*"
+            var entries = [
+                ZipEntry(name: "b.gtl", data: file(pad)), ZipEntry(name: "b.gbl", data: file(pad)),
+                ZipEntry(name: "b.gts", data: file(pad)), ZipEntry(name: "b.gbs", data: file(pad)),
+                ZipEntry(
+                    name: "b.gko",
+                    data: file(
+                        "X\(n(x))Y0D02*X\(n(x + 20))D01*Y\(n(height))D01*X\(n(x))D01*Y0D01*")),
+                ZipEntry(name: "b-PTH.drl", data: Data("M48\nMETRIC\nT1C0.3\n%\nT1\nX\(x + 5).0Y5.0\nM30".utf8)),
+                ZipEntry(name: "readme.txt", data: Data("ignored".utf8)),
+            ]
+            if inner { entries += [ZipEntry(name: "b.g2l", data: file(pad)), ZipEntry(name: "b.g3l", data: file(pad))] }
+            return try GerberPanelEngine.board(zip: ZipArchive.write(entries), name: name)
+        }
+        let metric = try board("metric", x: 0, height: 30, inches: false)
+        precondition(metric.warnings.isEmpty && metric.files.count == 6)
+        var options = PanelOptions()
+        let grid = try GerberPanelEngine.compose(boards: [metric], options: options, name: "p")
+        precondition(grid.summary.panelWidthMM == 66 && grid.summary.panelHeightMM == 86)
+        func entry(_ panel: GerberPanel, _ suffix: String) -> Data { panel.entries.first { $0.name.hasSuffix(suffix) }!.data }
+        let copper = try GerberParser.parse(entry(grid, ".gtl"))
+        precondition(copper.flashes == [(17, 17), (39, 17), (17, 49), (39, 49)].map { RoutePoint(x: $0.0, y: $0.1) })
+        try expect(ExcellonParser.parse(entry(grid, "-PTH.drl")).features.map(\.start) == copper.flashes)
+        let tooling = try ExcellonParser.parse(entry(grid, "-NPTH.drl")).features
+        precondition(tooling.filter { $0.diameter == 3.2 }.count == 4 && tooling.count > 4)
+        let mask = try GerberParser.parse(entry(grid, ".gts"))
+        precondition(mask.flashes.count == 4 + tooling.count)
+
+        let mixed = try GerberPanelEngine.compose(
+            boards: [metric, board("inch", x: 100, height: 40, inches: true)], options: options, name: "p")
+        let merged = try GerberParser.parse(entry(mixed, ".gtl"))
+        precondition(Set(merged.apertures) == [.standard("C", [0.1]), .standard("C", [2.54])])
+        precondition(merged.flashes.count == 2 && abs(merged.flashes[1].x - 39) < 1e-4 && abs(merged.flashes[1].y - 17) < 1e-4)
+        let four = try board("four", x: 0, height: 30, inches: false, inner: true)
+        precondition(four.copperRoles == [.copperTop, .copperInner(1), .copperInner(2), .copperBottom])
+        precondition(rejects { _ = try GerberPanelEngine.compose(boards: [metric, four], options: options, name: "p") })
+        let layered = try GerberPanelEngine.compose(boards: [four], options: options, name: "p")
+        try expect(GerberParser.parse(entry(layered, ".g2")).fileFunction == "Copper,L3,Inr")
+
+        // EN: Frame tabs only at the top must end up at the top (positive Y). JA: 上だけのタブが上側（Y正）に付く。
+        // DE: Nur oben aktivierte Stege müssen oben (positives Y) liegen.
+        options.columns = 1; options.rows = 1; options.addMountingHoles = false
+        options.tabsLeft = false; options.tabsRight = false; options.tabsBottom = false
+        let top = try GerberPanelEngine.compose(boards: [metric], options: options, name: "p")
+        try expect(ExcellonParser.parse(entry(top, "-NPTH.drl")).features.allSatisfy { $0.start.y > 27 })
+        options = PanelOptions(); options.useVScore = true
+        let scored = try GerberPanelEngine.compose(boards: [metric], options: options, name: "p")
+        try expect(GerberParser.parse(entry(scored, "-VCUT.gbr")).operations.filter {
+            if case .line = $0 { return true }; return false
+        }.count == 6)
+
+        // EN: Near-touching rounded corners stay separate; a 0.008 mm gap between loose ends is closed.
+        // JA: ほぼ接する角丸は結合せず、端点どうしの0.008 mmの隙間は閉じる。
+        // DE: Fast berührende Rundungen bleiben getrennt; eine Lücke von 0,008 mm zwischen losen Enden wird geschlossen.
+        func outline(_ body: String) throws -> PanelBoardShape {
+            try GerberBoard.outline(
+                GerberParser.parse(Data(("%FSLAX33Y33*%%MOMM*%%ADD10C,0.1*%D10*" + body + "M02*").utf8)))
+        }
+        let touching = "X0Y0D02*X10000D01*Y5000D01*X0D01*Y0D01*X10005Y0D02*X20000D01*Y5000D01*X10005D01*Y0D01*"
+        precondition(try! outline(touching).contours.count == 2)
+        precondition(try! outline("X0Y0D02*X10000D01*Y5000D01*X0D01*X0Y0008D01*").contours[0].count == 4)
+        precondition(rejects { _ = try outline("X0Y0D02*X10000D01*Y5000D01*X0D01*X0Y0100D01*") })
+
+        // EN: Reassigning a layer releases the previous holder; removing the outline is refused.
+        // JA: 役割を変えると前のファイルは外れ、外形をなくす変更は拒否される。
+        // DE: Eine neue Zuordnung gibt die vorherige frei; das Entfernen der Kontur wird abgelehnt.
+        let topID = metric.files.first { $0.role == .copperTop }!.id
+        let bottomID = metric.files.first { $0.role == .copperBottom }!.id
+        let swapped = try metric.assigning(.copperTop, to: bottomID)
+        precondition(swapped.files[topID].role == .ignored && swapped.files[bottomID].role == .copperTop)
+        let outlineID = metric.files.first { $0.role == .outline }!.id
+        precondition(rejects { _ = try metric.assigning(.ignored, to: outlineID) })
+        for (name, role) in [
+            ("a-F_Cu.gbr", GerberLayerRole.copperTop), ("a-In2_Cu.gbr", .copperInner(2)), ("a-B_Mask.gbr", .maskBottom),
+            ("a-Edge_Cuts.gbr", .outline), ("soldermask_top.gbr", .maskTop), ("copper_bottom_l2.gbr", .copperBottom),
+            ("copper_inner_l3.gbr", .copperInner(2)), ("silkscreen_bottom.gbr", .silkBottom), ("a-B_Paste.gbp", .pasteBottom),
+        ] { precondition(GerberLayerRole.detect(name: name, fileFunction: nil) == role, name) }
+        print("PASS: Gerber/Excellon formats, ZIP, layer detection, unit merging, panel placement and V-score")
     }
 
     static func verifyVScore() throws {

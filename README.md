@@ -1,6 +1,6 @@
 # SwiftPCBPanelizer for macOS
 
-A macOS SwiftUI app for panelizing EAGLE `.brd` and KiCad `.kicad_pcb` boards.
+A macOS SwiftUI app for panelizing EAGLE `.brd`, KiCad `.kicad_pcb` and Gerber boards.
 
 Initially, I tried building the app using the C# GerberPanelizer code as a reference. The current app is written from scratch without referring to that code.
 
@@ -9,7 +9,7 @@ The current code takes inspiration from SWITCHSCIENCE's Python script:
 
 That script is the basis for this app; projects such as `kitkit` were not consulted.
 
-Panelizing boards in both EAGLE and KiCad was cumbersome, so this app was created by ChatGPT. Claude has also been used to fix the tests and tidy up the repository.
+Panelizing boards in both EAGLE and KiCad was cumbersome, so this app was created by ChatGPT. Claude added Gerber panelization, and has also been used to fix the tests and tidy up the repository.
 
 ## License
 
@@ -29,7 +29,7 @@ Interface text defaults to 115% of the previous size. Use **Text size** in the m
 
 ## Source text constants
 
-All string and character literals used by the application are declared as immutable constants in `Sources/SwiftPCBPanelizer/TextConstants.swift`, grouped by feature, shared values and parser characters. English, Japanese and German values retain the existing OS-language selection. Character tokens and SwiftUI localized keys retain their original types.
+All string and character literals used by the application are declared as immutable constants in `Sources/SwiftPCBPanelizer/TextConstants.swift`, grouped by feature, shared values and parser characters. Gerber, Excellon and ZIP syntax tokens are the exception: they stay in the files that parse and write them. English, Japanese and German values retain the existing OS-language selection. Character tokens and SwiftUI localized keys retain their original types.
 
 Variable text uses constant `TextTemplate` or `LocalizedIntegerTemplate` definitions. Their ordered `%@` markers are filled without printf processing or recursive substitution; literal percent signs and inserted values remain unchanged. Existing printf format strings continue to use their original formatting API. Source comments describe constant locations, template contracts and types in English, Japanese and German. Build configuration files and parser fixtures retain their own required syntax.
 
@@ -49,6 +49,28 @@ KiCad processing parses the board S-expression and obtains the outline from `Edg
 Enable **V-score** in the frame and routing settings. This sets the board and frame gaps to 0 mm and omits the tabs and mouse bites. Score lines follow straight sections on the four sides of each board's bounding rectangle from one panel edge to the other. Rounded corners and notches are routed. Both previews show score lines as dashed orange lines. Different boards can share a panel when their seams align in a complete grid.
 
 V-score lines are written to EAGLE layer 102 or an available KiCad user layer named `V-CUT`. Dimension 20 / `Edge.Cuts` carries the panel perimeter, corner and notch routing, and internal cutouts. Follow the fabricator's layer instructions when plotting Gerbers.
+
+## Gerber panelization
+
+Use the tabs at the top of the window to switch between **EAGLE / KiCad** and **Gerber**. Each tab keeps its own files and settings. Gerber panelization does not need KiCad.
+
+1. In the **Gerber** tab, add one ZIP or folder per board. Only files directly inside a folder are read. You can also select loose files together.
+2. Check **Layers** and change any wrong assignment. Orange messages need your attention.
+3. Set the array, frame, tabs or V-score, then export one ZIP. Adding several boards places each one once in a mixed panel.
+
+| Output file | Contents |
+| --- | --- |
+| `.gtl` `.g1`… `.gbl` | Copper (top, inner, bottom) |
+| `.gts` `.gbs` / `.gtp` `.gbp` / `.gto` `.gbo` | Solder mask / paste / silkscreen |
+| `.gko` | Machined panel outline |
+| `-PTH.drl` / `-NPTH.drl` / `.drl` | Plated / non-plated / mixed or unknown drills |
+| `-VCUT.gbr` / `-GUIDE.gbr` | V-score lines / separation guides (when enabled) |
+
+Mouse bites and mounting holes go into the non-plated drill file, with mask openings 0.1 mm larger than the hole. Before saving, the app rereads the generated data and checks the outline size and the number of drawings and holes.
+
+Supported formats are RS-274X / X2 Gerber and Excellon drills. Gerber-format drills, blind and buried vias, and arcs in drill files are not supported. Boards with different copper or solder mask layers cannot share a panel. Board rotation, mixing with `.brd` / `.kicad_pcb`, and the artwork preview are not available. The `.gbrjob` file and attributes such as net names are not exported.
+
+If a drill file does not state its number format, the app estimates it from the copper pads and shows a warning. **Always check hole and copper positions in a Gerber viewer before ordering.**
 
 ## Default panel settings
 
@@ -72,7 +94,7 @@ New panels start with these settings. All lengths are in millimetres.
 From this project directory:
 
 ```sh
-swiftc Sources/SwiftPCBPanelizer/TextConstants.swift Sources/SwiftPCBPanelizer/EaglePanelEngine.swift Sources/SwiftPCBPanelizer/KiCadPanelEngine.swift Sources/SwiftPCBPanelizer/PanelRouting.swift Sources/SwiftPCBPanelizer/PanelComposition.swift Checks/ParserRegression.swift -o /tmp/ParserRegression
+swiftc Sources/SwiftPCBPanelizer/TextConstants.swift Sources/SwiftPCBPanelizer/EaglePanelEngine.swift Sources/SwiftPCBPanelizer/KiCadPanelEngine.swift Sources/SwiftPCBPanelizer/PanelRouting.swift Sources/SwiftPCBPanelizer/PanelComposition.swift Sources/SwiftPCBPanelizer/ZipArchive.swift Sources/SwiftPCBPanelizer/GerberFormat.swift Sources/SwiftPCBPanelizer/GerberPanelEngine.swift Checks/ParserRegression.swift -o /tmp/ParserRegression
 /tmp/ParserRegression
 ```
 

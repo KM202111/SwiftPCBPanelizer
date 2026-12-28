@@ -1,6 +1,6 @@
 # SwiftPCBPanelizer for macOS
 
-EAGLEの`.brd`とKiCadの`.kicad_pcb`を面付けするmacOS用SwiftUIアプリです。
+EAGLEの`.brd`、KiCadの`.kicad_pcb`、ガーバーを面付けするmacOS用SwiftUIアプリです。
 
 最初は C# の GerberPanelizer のコードを見ながら作ろうとしていましたが、現在は参照せず新しく作成しています。
 
@@ -9,7 +9,7 @@ https://github.com/SWITCHSCIENCE/eagle-panelize
 
 これがベースになっていて、kitkit などは見ていません。
 
-EAGLEもKiCADも面付けしようとすると大変だったので、このアプリはChatGPTが作成しました。テストの修正やリポジトリの整理にはClaudeも使っています。
+EAGLEもKiCADも面付けしようとすると大変だったので、このアプリはChatGPTが作成しました。ガーバーの面付け機能はClaudeが追加しました。テストの修正やリポジトリの整理にもClaudeを使っています。
 
 ## ライセンス
 
@@ -29,7 +29,7 @@ MITライセンスにしました。全文は`LICENSE`ファイルを参照し�
 
 ## ソースコードの文字定数
 
-アプリ本体が使用する文字列・文字リテラルは、`Sources/SwiftPCBPanelizer/TextConstants.swift`の変更不可の定数へ集約し、機能別・共通値・解析用の文字に分けています。英語・日本語・ドイツ語とOS言語による選択は維持し、Character型の解析記号やSwiftUIのローカライズキーの型も保持します。
+アプリ本体が使用する文字列・文字リテラルは、`Sources/SwiftPCBPanelizer/TextConstants.swift`の変更不可の定数へ集約し、機能別・共通値・解析用の文字に分けています。ガーバー・Excellon・ZIPの構文記号だけは例外で、読み書きする各ファイルに置いています。英語・日本語・ドイツ語とOS言語による選択は維持し、Character型の解析記号やSwiftUIのローカライズキーの型も保持します。
 
 可変部分を含む文は、定数の`TextTemplate`または`LocalizedIntegerTemplate`から生成します。`%@`は順番付きの差し込み位置として扱い、printf処理や再帰的な置換は行いません。通常の%記号や挿入した値はそのまま保持し、既存のprintf形式には従来の書式APIを使います。定数の場所、テンプレートの契約、型の役割を英語・日本語・ドイツ語のコメントで説明しています。ビルド設定ファイルと解析用の入力サンプルは、それぞれに必要な構文を維持します。
 
@@ -49,6 +49,28 @@ KiCadでは基板のS式を解析し、`Edge.Cuts`から外形を取得します
 **外枠と加工ガイド → Vカット** をオンにすると、基板間隔と外枠との隙間は0 mmになり、タブとミシン目を省きます。各基板の外接矩形の4辺に沿う直線部分を使い、Vカット線をパネル端から端まで延ばします。丸い角や切り欠きはルーター加工として残ります。配置プレビューと完成プレビューではVカット線をオレンジの破線で表示します。異なる基板を並べる場合も、縦横の境界を揃える必要があります。
 
 Vカット線はEAGLEのレイヤー102、KiCadの空きユーザーレイヤーに出力します。KiCadではレイヤーの表示名が `V-CUT` になります。Dimension 20 / `Edge.Cuts` にはパネル外周、丸い角や切り欠きの加工外形、基板内の切り抜きが入ります。Gerberを作成する際は、製造先の指示に従ってVカット線のレイヤーを指定してください。
+
+## ガーバーの面付け
+
+ウィンドウ上部のタブで **EAGLE / KiCad** と **ガーバー** を切り替えます。ファイルと設定はタブごとに独立しています。ガーバーの面付けにKiCadは不要です。
+
+1. **ガーバー** タブで、1枚の基板につきZIPまたはフォルダを1つ追加します。フォルダは直下のファイルだけを読みます。個別のファイルをまとめて選ぶこともできます。
+2. **レイヤーの割り当て** を確認し、違うものは変更します。オレンジの表示は確認が必要な点です。
+3. 配列・外枠・タブ・Vカットなどを設定し、1つのZIPに書き出します。複数の基板を追加すると、1枚ずつ並べた異種面付けになります。
+
+| 出力ファイル | 内容 |
+| --- | --- |
+| `.gtl` `.g1`… `.gbl` | 銅箔（表・内層・裏） |
+| `.gts` `.gbs` / `.gtp` `.gbp` / `.gto` `.gbo` | レジスト / メタルマスク / シルク |
+| `.gko` | パネルの加工外形 |
+| `-PTH.drl` / `-NPTH.drl` / `.drl` | メッキあり / なし / 混在・不明のドリル |
+| `-VCUT.gbr` / `-GUIDE.gbr` | Vカット線 / 分割ガイド線（有効時のみ） |
+
+ミシン目と取付穴はメッキなしのドリルに加え、レジストに穴径+0.1 mmの開口を付けます。書き出し前に生成データを読み直し、外形寸法・描画数・穴数を確認します。
+
+対応形式はRS-274X / X2のガーバーとExcellonのドリルです。ガーバー形式のドリル、ブラインド・ベリードビア、ドリルファイル内の円弧加工には対応していません。銅箔とレジストの構成が違う基板は、同じパネルにできません。基板の回転、`.brd`・`.kicad_pcb`との混在、完成プレビューも未対応です。`.gbrjob`とネット名などの属性は出力しません。
+
+ドリルファイルに桁数の指定がない場合は、銅箔パッドとの一致から推定して警告を出します。**発注前に、必ずガーバービューアで穴と銅箔の位置を確認してください。**
 
 ## パネルの初期設定
 
@@ -72,7 +94,7 @@ Vカット線はEAGLEのレイヤー102、KiCadの空きユーザーレイヤー
 このプロジェクトのディレクトリで実行します。
 
 ```sh
-swiftc Sources/SwiftPCBPanelizer/TextConstants.swift Sources/SwiftPCBPanelizer/EaglePanelEngine.swift Sources/SwiftPCBPanelizer/KiCadPanelEngine.swift Sources/SwiftPCBPanelizer/PanelRouting.swift Sources/SwiftPCBPanelizer/PanelComposition.swift Checks/ParserRegression.swift -o /tmp/ParserRegression
+swiftc Sources/SwiftPCBPanelizer/TextConstants.swift Sources/SwiftPCBPanelizer/EaglePanelEngine.swift Sources/SwiftPCBPanelizer/KiCadPanelEngine.swift Sources/SwiftPCBPanelizer/PanelRouting.swift Sources/SwiftPCBPanelizer/PanelComposition.swift Sources/SwiftPCBPanelizer/ZipArchive.swift Sources/SwiftPCBPanelizer/GerberFormat.swift Sources/SwiftPCBPanelizer/GerberPanelEngine.swift Checks/ParserRegression.swift -o /tmp/ParserRegression
 /tmp/ParserRegression
 ```
 
